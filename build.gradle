@@ -2,7 +2,7 @@ plugins {
     id 'fabric-loom' version '1.7.4'
     id 'maven-publish'
 }
-version = '0.1.0-alpha.2'
+version = '0.2.0-alpha.1'
 group = 'dev.chunkprogression'
 base { archivesName = 'chunk-progression' }
 repositories { mavenCentral() }
@@ -14,7 +14,11 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
-processResources { inputs.property 'version', project.version; filesMatching('fabric.mod.json') { expand version: project.version } }
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand version: project.version }
+    from('CHANGELOG.md') { into 'assets/chunkprogression'; rename { 'changelog.txt' } }
+}
 java { toolchain.languageVersion = JavaLanguageVersion.of(21); withSourcesJar() }
 tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }
 test { useJUnitPlatform() }

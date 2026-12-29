@@ -4,19 +4,42 @@ import java.util.*;
 
 /** Persistent server state; serialized without Minecraft runtime objects. */
 public final class Data {
-    public int version = 1;
+    public int version = 2;
     public long day = Long.MIN_VALUE;
     public Map<String, Player> players = new HashMap<>();
     public Map<String, Region> worlds = new HashMap<>();
 
     public static final class Config {
-        public int firstChunkCost = 90, chunkCostIncrement = 8, maxChunkCost = 2500;
-        public int baseXp = 100, xpIncrement = 35;
-        public int dailyXp = 35, dailyCoins = 30;
-        public int mainXp = 100, mainCoins = 90;
-        public int[] rarityWeights = {60,25,12,3};
+        public int balanceVersion = 0;
+        public int firstChunkCost = 250, chunkCostIncrement = 14, maxChunkCost = 2500;
+        public int baseXp = 80, xpIncrement = 12;
+        public int dailyXp = 20, dailyCoins = 15;
+        public int mainXp = 15, mainCoins = 15;
+        public int rollCost = 500;
+        public int[] rarityWeights = {780,180,35,5};
         public int starterSearchRadius = 5;
         public int maxOfflineDays = 1;
+        /** Existing custom values stay intact; only the stock alpha.2 defaults are migrated. */
+        public boolean migrateBalance() {
+            if(balanceVersion>=2)return false;
+            if(firstChunkCost==90)firstChunkCost=250;
+            if(chunkCostIncrement==8||chunkCostIncrement==22)chunkCostIncrement=14;
+            if(baseXp==100)baseXp=80;
+            if(xpIncrement==35)xpIncrement=12;
+            if(dailyXp==35)dailyXp=20;
+            if(dailyCoins==30)dailyCoins=15;
+            if(mainXp==100)mainXp=15;
+            if(mainCoins==90)mainCoins=15;
+            if(Arrays.equals(rarityWeights,new int[]{60,25,12,3}))rarityWeights=new int[]{780,180,35,5};
+            balanceVersion=2;return true;
+        }
+        public int[] weights(){
+            int[] a=rarityWeights;
+            if(a==null||a.length!=4)return new int[]{780,180,35,5};
+            int[] b=Arrays.stream(a).map(v->Math.max(0,Math.min(10000,v))).toArray();
+            return Arrays.stream(b).sum()>0?b:new int[]{780,180,35,5};
+        }
+        public int spinPrice(){return Math.max(1,rollCost);}
         public long cost(int chunks) {
             return Math.min(Math.max(firstChunkCost, maxChunkCost), Math.max(1L, firstChunkCost + (long)Math.max(0,chunks-1)*Math.max(0,chunkCostIncrement)));
         }
@@ -26,6 +49,10 @@ public final class Data {
     public static final class Player {
         public int level=1, xp=0, rolls=1, main=0;
         public long coins=0, sneakCount=0;
+        public int pinnedDailies=0;
+        public boolean pinMain=false;
+        public long totalRolls=0;
+        public Map<String,RollRecord> rollHistory=new LinkedHashMap<>();
         public Quest active;
         public List<Quest> daily = new ArrayList<>();
         public long day = Long.MIN_VALUE;
@@ -35,14 +62,53 @@ public final class Data {
             long pool=(long)xp+amount;
             int gained=0;
             while(level<100 && pool>=cfg.xpRequired(level)) {
-                pool-=cfg.xpRequired(level); level++; rolls++; gained++;
+                pool-=cfg.xpRequired(level); level++; gained++;
             }
             xp=level>=100?0:(int)pool;
             return gained;
         }
+        public boolean purchaseRoll(Config cfg){
+            if(coins<cfg.spinPrice()||rolls>=1_000_000)return false;
+            coins-=cfg.spinPrice();rolls++;return true;
+        }
+        public void recordRoll(String item,int rarity,boolean blocks){
+            totalRolls++;
+            RollRecord entry=rollHistory.computeIfAbsent(item,k->new RollRecord(rarity,blocks));
+            entry.count++;entry.rarity=rarity;entry.blocks=blocks;
+        }
+        public void pinDaily(int index,boolean pin){
+            if(index<0||index>=3)return;
+            if(pin)pinnedDailies|=1<<index;else pinnedDailies&=~(1<<index);
+        }
+        public boolean dailyPinned(int index){return index>=0&&index<3&&(pinnedDailies&(1<<index))!=0;}
         public void credit(long amount) { if(amount>0) coins=Math.min(1_000_000_000L,coins+amount); }
     }
 
+    public static final class RollRecord {
+        public long count;
+        public int rarity;
+        public boolean blocks;
+        public RollRecord(){}
+        public RollRecord(int rarity,boolean blocks){this.rarity=rarity;this.blocks=blocks;}
+    }
+    /** Upgrade old worlds without rescanning chunks or taking currency/credits away. */
+    public boolean migrate(Config config,int previousBaseXp,int previousXpIncrement){
+        if(version>=2)return false;
+        for(Player p:players.values()){
+            long oldRequired=Math.max(1L,previousBaseXp+(long)Math.max(0,p.level-1)*previousXpIncrement);
+            int nextRequired=config.xpRequired(p.level);
+            p.xp=p.level>=100?0:(int)Math.min(nextRequired-1,Math.max(0,(long)p.xp*nextRequired/oldRequired));
+            Quest replacement=Catalog.main(p.main,config);
+            if(p.active!=null&&replacement!=null&&p.active.kind.equals(replacement.kind)&&p.active.target.equals(replacement.target)){
+                replacement.progress=Math.min(p.active.progress,replacement.amount);replacement.base=p.active.base;
+            }
+            p.active=replacement;
+            for(Quest q:p.daily)if(!q.complete){
+                q.xp=config.dailyXp+Math.min(15,p.level/6);q.coins=config.dailyCoins+Math.min(10,p.level/10);
+            }
+        }
+        version=2;return true;
+    }
     public static final class Quest {
         public String kind="", target="", dimension="";
         public int amount, progress, xp, coins;

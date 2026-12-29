@@ -17,6 +17,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.*;
 import net.minecraft.world.Heightmap;
+import net.minecraft.world.GameRules;
 import net.minecraft.world.chunk.WorldChunk;
 
 import java.io.IOException;
@@ -32,6 +33,8 @@ public final class Progression {
     private final Map<UUID,Last> last=new HashMap<>();
     private final Map<UUID,Break> breaking=new HashMap<>();
     private final Map<UUID,Long> requestTicks=new HashMap<>();
+    private final Map<UUID,Long> rollReady=new HashMap<>();
+    private List<List<Item>> blockRewardPools,itemRewardPools;
     private final Random random=new Random();
     private long tick;
     private boolean dirty;
@@ -43,9 +46,18 @@ public final class Progression {
         savePath=server.getSavePath(WorldSavePath.ROOT).resolve("chunkprogression/state.json");
         configPath=FabricLoader.getInstance().getConfigDir().resolve("chunkprogression.json");
         try {
-            config=Store.read(configPath,Config.class,new Config()); if(!java.nio.file.Files.exists(configPath))Store.write(configPath,config);
+            boolean existed=java.nio.file.Files.exists(configPath);
+            config=Store.read(configPath,Config.class,new Config());
+            int previousBaseXp=existed?config.baseXp:100,previousXpIncrement=existed?config.xpIncrement:35;
             state=Store.read(savePath,Data.class,new Data());
-            if(state.version!=1)throw new IOException("Unsupported save format "+state.version);
+            if(state.version<1||state.version>2)throw new IOException("Unsupported save format "+state.version);
+            if(state.version==1&&java.nio.file.Files.exists(savePath)){
+                Path backup=savePath.resolveSibling("state-pre-0.2.0.json");
+                if(!java.nio.file.Files.exists(backup))java.nio.file.Files.copy(savePath,backup);
+            }
+            boolean configChanged=config.migrateBalance();
+            if(!existed||configChanged)Store.write(configPath,config);
+            if(state.migrate(config,previousBaseXp,previousXpIncrement))dirty=true;
         } catch(IOException e){throw new IllegalStateException("Chunk Progression: refusing to overwrite unreadable data",e);}
     }
     public void start(){
@@ -70,10 +82,11 @@ public final class Progression {
     }
     public boolean allowed(ServerWorld w,double x,double z){
         Region r=state.worlds.get(id(w));if(r==null||!r.initialized)return true;
-        if(!Double.isFinite(x)||!Double.isFinite(z))return false;
-        for(double dx:new double[]{-.29,.29})for(double dz:new double[]{-.29,.29})
-            if(!r.isOpen(MathHelper.floor(x+dx)>>4,MathHelper.floor(z+dz)>>4))return false;
-        return true;
+        return Boundary.allowed(r,x,z,.29);
+    }
+    public Boundary.Motion bounceItem(ServerWorld world,double x,double z,double dx,double dz){
+        Region r=state.worlds.get(id(world));
+        return r==null||!r.initialized?new Boundary.Motion(dx,dz,false,false):Boundary.bounce(r,x,z,dx,dz,.12);
     }
     private boolean countable(ServerWorld w,BlockPos pos,BlockState st){
         return !st.isAir() && st.getBlock().asItem()!=Items.AIR && st.getHardness(w,pos)>=0;
@@ -168,7 +181,7 @@ public final class Progression {
         if(!region(w).initialized)initialize(w,p.getBlockPos(),w==server.getOverworld());
         boundary(p);ensureQuests(p,d);send(p);
     }
-    public void leave(ServerPlayerEntity p){last.remove(p.getUuid());breaking.remove(p.getUuid());requestTicks.remove(p.getUuid());save();}
+    public void leave(ServerPlayerEntity p){last.remove(p.getUuid());breaking.remove(p.getUuid());requestTicks.remove(p.getUuid());rollReady.remove(p.getUuid());save();}
     private void boundary(ServerPlayerEntity p){
         ServerWorld w=p.getServerWorld();Region r=region(w);
         if(!r.initialized)initialize(w,p.getBlockPos(),w==server.getOverworld());
@@ -204,6 +217,12 @@ public final class Progression {
     private long metric(ServerPlayerEntity p,Player d,Quest q){
         return switch(q.kind){
             case "walk" -> ((long)stat(p,Stats.WALK_ONE_CM)+stat(p,Stats.SPRINT_ONE_CM)+stat(p,Stats.CROUCH_ONE_CM))/100;
+            case "sprint" -> stat(p,Stats.SPRINT_ONE_CM)/100;
+            case "fish" -> stat(p,Stats.FISH_CAUGHT);
+            case "breed" -> stat(p,Stats.ANIMALS_BRED);
+            case "enchant" -> stat(p,Stats.ENCHANT_ITEM);
+            case "trade" -> stat(p,Stats.TRADED_WITH_VILLAGER);
+            case "place" -> p.getStatHandler().getStat(Stats.USED.getOrCreateStat(item(q.target)));
             case "jump" -> stat(p,Stats.JUMP);
             case "sneak" -> d.sneakCount;
             case "acquire" -> inventory(p,item(q.target));
@@ -235,7 +254,7 @@ public final class Progression {
         return false;
     }
     private Quest dailyQuest(ServerPlayerEntity p,Player d,String kind,String target,int amount){
-        Quest q=new Quest(kind,target,amount,config.dailyXp+Math.min(60,d.level/2),config.dailyCoins+Math.min(70,d.level/2));if("mine".equals(kind))q.dimension=id(p.getServerWorld());baseline(p,d,q);return q;
+        Quest q=new Quest(kind,target,amount,config.dailyXp+Math.min(15,d.level/6),config.dailyCoins+Math.min(10,d.level/10));if("mine".equals(kind))q.dimension=id(p.getServerWorld());baseline(p,d,q);return q;
     }
     private List<Quest> generate(ServerPlayerEntity p,Player d){
         int tier=Math.min(5,(d.level-1)/20);
@@ -323,6 +342,14 @@ public final class Progression {
         Net.View v=new Net.View();v.dimension=id(p.getServerWorld());v.playerX=p.getBlockX()>>4;v.playerZ=p.getBlockZ()>>4;
         v.level=d.level;v.xp=d.xp;v.xpRequired=config.xpRequired(d.level);v.rolls=d.rolls;v.coins=d.coins;v.main=d.main;v.active=d.active;
         v.daily=d.daily;v.shop=Catalog.SHOP;v.admin=p.hasPermissionLevel(2);v.nextCost=config.cost(r.open.size());v.day=state.day;
+        ServerWorld overworld=server.getOverworld();
+        v.daylightCycle=overworld.getGameRules().getBoolean(GameRules.DO_DAYLIGHT_CYCLE);
+        v.ticksUntilDawn=Math.max(0,(state.day+1)*24000L-overworld.getTimeOfDay());
+        v.pinnedDailies=d.pinnedDailies;v.pinMain=d.pinMain;v.rollCost=config.spinPrice();
+        v.totalRolls=d.totalRolls;v.rollHistory=d.rollHistory;v.rarityWeights=config.weights();
+        ensureRewardPools();
+        v.blockPools=blockRewardPools.stream().mapToInt(List::size).toArray();
+        v.itemPools=itemRewardPools.stream().mapToInt(List::size).toArray();
         Map<String,List<String>> opened=new HashMap<>();Map<String,Map<String,Net.FundView>> funds=new HashMap<>();
         for(var e:state.worlds.entrySet()){
             opened.put(e.getKey(),new ArrayList<>(e.getValue().open.keySet()));
@@ -338,13 +365,15 @@ public final class Progression {
         else p.sendMessage(Text.literal(message),false);
     }
     private void announce(String message){for(ServerPlayerEntity player:server.getPlayerManager().getPlayerList()){notice(player,"chunk",message,"",0);send(player);}}
-    private void contribute(ServerPlayerEntity p,Net.Request req){
+    private void contribute(ServerPlayerEntity p,Net.Request req,boolean full){
         ServerWorld w=p.getServerWorld();Region r=region(w);Player d=data(p);
-        if(!id(w).equals(req.dimension)||Math.abs((long)req.x)>1874999L||Math.abs((long)req.z)>1874999L||!r.adjacent(req.x,req.z)||req.amount<=0)return;
+        if(!id(w).equals(req.dimension)||Math.abs((long)req.x)>1874999L||Math.abs((long)req.z)>1874999L||!r.adjacent(req.x,req.z)||(!full&&req.amount<=0))return;
         String key=key(req.x,req.z);
-        if(d.coins<=0&&!r.funds.containsKey(key)){notice(p,"error","Недостаточно Космонов","",0);return;}
+        Funding existing=r.funds.get(key);
+        long remaining=existing==null?config.cost(r.open.size()):Math.max(0,existing.cost-existing.paid);
+        if((full&&d.coins<remaining)||(!full&&d.coins<=0&&remaining>0)){notice(p,"error","Недостаточно Космонов","",0);return;}
         Funding f=r.funds.computeIfAbsent(key,k->new Funding(config.cost(r.open.size())));
-        long paid=f.contribute(d,p.getUuidAsString(),req.amount);if(paid<=0&&f.paid<f.cost){notice(p,"error","Недостаточно Космонов","",0);return;}
+        long paid=f.contribute(d,p.getUuidAsString(),full?remaining:req.amount);if(paid<=0&&f.paid<f.cost){notice(p,"error","Недостаточно Космонов","",0);return;}
         dirty=true;
         if(f.paid>=f.cost){
             try{scan(w,r,req.x,req.z);r.funds.remove(key);save();announce("Открыт чанк ("+req.x+", "+req.z+")");}
@@ -359,42 +388,52 @@ public final class Progression {
     private void buy(ServerPlayerEntity p,int index){
         if(index<0||index>=Catalog.SHOP.size())return;
         Catalog.Offer o=Catalog.SHOP.get(index);Player d=data(p);
-        if(d.level<o.level()||d.level<o.departmentLevel()){notice(p,"error","Товар ещё закрыт","",0);return;}
+        if(d.level<Catalog.SHOP_LEVEL||d.level<o.level()||d.level<o.departmentLevel()){notice(p,"error","Товар ещё закрыт","",0);return;}
         if(d.coins<o.price()){notice(p,"error","Недостаточно Космонов","",0);return;}
         Item item=item(o.item());if(item==Items.AIR)return;
         d.coins-=o.price();give(p,item,o.count());dirty=true;notice(p,"shop","Покупка: "+o.count()+" шт.",o.item(),0);
         update(p,d,d.active);check(p,d);save();
     }
-    private int rarity(){
-        int[] defaults={60,25,12,3};int[] weights=config.rarityWeights!=null&&config.rarityWeights.length==4?config.rarityWeights:defaults;
-        int total=0;for(int w:weights)total+=MathHelper.clamp(w,0,10000);
-        if(total<=0)return 0;
-        int n=random.nextInt(total);for(int i=0;i<4;i++){n-=MathHelper.clamp(weights[i],0,10000);if(n<0)return i;}return 0;
+    private int rarity(List<List<Item>> pools){
+        int[] weights=config.weights();
+        int total=0;for(int i=0;i<4;i++)if(!pools.get(i).isEmpty())total+=weights[i];
+        if(total<=0)return -1;
+        int n=random.nextInt(total);
+        for(int i=0;i<4;i++){if(pools.get(i).isEmpty())continue;n-=weights[i];if(n<0)return i;}
+        return -1;
     }
     private int itemRarity(ItemStack s){
-        String path=Registries.ITEM.getId(s.getItem()).getPath();
-        if(Set.of("netherite_block","dragon_egg","elytra","beacon","nether_star","enchanted_golden_apple","netherite_ingot").contains(path))return 3;
-        if(Set.of("diamond_block","emerald_block","ancient_debris","diamond","shulker_shell","totem_of_undying","netherite_scrap","heart_of_the_sea","crying_obsidian","echo_shard","conduit").contains(path))return 2;
-        if(Set.of("gold_block","iron_block","lapis_block","redstone_block","obsidian","gold_ingot","iron_ingot","ender_pearl","blaze_rod","golden_apple","amethyst_block").contains(path))return 1;
-        return switch(s.getRarity()){case COMMON->0;case UNCOMMON->1;case RARE->2;case EPIC->3;};
+        int vanilla=switch(s.getRarity()){case COMMON->0;case UNCOMMON->1;case RARE->2;case EPIC->3;};
+        return Catalog.rewardTier(Registries.ITEM.getId(s.getItem()).getPath(),vanilla);
     }
     private boolean eligible(Item i,boolean blocks){
-        if(i==Items.AIR||blocks!=(i instanceof BlockItem))return false;
-        String path=Registries.ITEM.getId(i).getPath();
-        return !path.contains("command_block")&&!path.contains("structure_block")&&!path.contains("structure_void")&&!path.contains("jigsaw")&&!path.equals("barrier")&&!path.equals("light")&&!path.equals("bedrock")&&!path.contains("spawn_egg")&&!path.equals("debug_stick")&&!path.equals("knowledge_book")&&!path.equals("end_portal_frame")&&!path.equals("reinforced_deepslate")&&!path.equals("spawner")&&!path.equals("trial_spawner")&&!path.equals("vault")&&!path.equals("budding_amethyst");
+        return i!=Items.AIR&&blocks==(i instanceof BlockItem)&&Catalog.rewardIdAllowed(Registries.ITEM.getId(i).getPath());
+    }
+    private void ensureRewardPools(){
+        if(blockRewardPools!=null)return;
+        blockRewardPools=List.of(new ArrayList<>(),new ArrayList<>(),new ArrayList<>(),new ArrayList<>());
+        itemRewardPools=List.of(new ArrayList<>(),new ArrayList<>(),new ArrayList<>(),new ArrayList<>());
+        for(Item i:Registries.ITEM){
+            boolean blocks=i instanceof BlockItem;
+            if(eligible(i,blocks))(blocks?blockRewardPools:itemRewardPools).get(itemRarity(i.getDefaultStack())).add(i);
+        }
+    }
+    private void buyRoll(ServerPlayerEntity p){
+        Player d=data(p);
+        if(!d.purchaseRoll(config)){notice(p,"error","Недостаточно Космонов для крутки","",0);return;}
+        dirty=true;notice(p,"shop","Крутка куплена за "+config.spinPrice()+" КС","",0);save();
     }
     private void roll(ServerPlayerEntity p,boolean blocks){
         Player d=data(p);if(d.rolls<=0){notice(p,"error","Нет доступных круток","",0);return;}
-        int rarity=rarity();
-        List<Item> pool=new ArrayList<>();
-        for(Item i:Registries.ITEM)if(eligible(i,blocks)&&itemRarity(i.getDefaultStack())==rarity)pool.add(i);
-        // Rare block pools can be empty in a particular modpack: retain the roll rather than downgrade silently.
-        if(pool.isEmpty()){
-            rarity=0;for(Item i:Registries.ITEM)if(eligible(i,blocks)&&itemRarity(i.getDefaultStack())==rarity)pool.add(i);
-        }
-        if(pool.isEmpty()){notice(p,"error","Нет подходящих наград","",0);return;}
-        Item chosen=pool.get(random.nextInt(pool.size()));d.rolls--;give(p,chosen,1);dirty=true;
-        notice(p,"roll","Космический контейнер",Registries.ITEM.getId(chosen).toString(),rarity);
+        if(tick<rollReady.getOrDefault(p.getUuid(),0L)){notice(p,"error","Дождитесь завершения рулетки","",0);return;}
+        ensureRewardPools();
+        List<List<Item>> pools=blocks?blockRewardPools:itemRewardPools;
+        int rarity=rarity(pools);
+        if(rarity<0){notice(p,"error","Нет подходящих наград","",0);return;}
+        List<Item> pool=pools.get(rarity);Item chosen=pool.get(random.nextInt(pool.size()));
+        String chosenId=Registries.ITEM.getId(chosen).toString();
+        d.rolls--;d.recordRoll(chosenId,rarity,blocks);rollReady.put(p.getUuid(),tick+100);give(p,chosen,1);dirty=true;
+        notice(p,"roll",blocks?"block":"item",chosenId,rarity);
         update(p,d,d.active);check(p,d);save();
     }
     public void adminXp(ServerPlayerEntity p,int amount){
@@ -432,7 +471,11 @@ public final class Progression {
             Net.Request req=Store.JSON.fromJson(json,Net.Request.class);if(req==null||req.type==null)return;
             switch(req.type){
                 case "sync" -> {}
-                case "contribute" -> contribute(p,req);
+                case "contribute" -> contribute(p,req,false);
+                case "contribute_full" -> contribute(p,req,true);
+                case "buy_roll" -> buyRoll(p);
+                case "pin_daily" -> {Player d=data(p);d.pinDaily(req.index,req.amount!=0);dirty=true;save();}
+                case "pin_main" -> {Player d=data(p);d.pinMain=req.amount!=0;dirty=true;save();}
                 case "buy" -> buy(p,req.index);
                 case "roll_block" -> roll(p,true);
                 case "roll_item" -> roll(p,false);

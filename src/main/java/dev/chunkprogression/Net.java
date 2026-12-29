@@ -32,7 +32,11 @@ public final class Net {
     public static final class View {
         public String dimension="";
         public int level,xp,xpRequired,rolls,main,playerX,playerZ;
-        public long coins,nextCost,day;
+        public long coins,nextCost,day,ticksUntilDawn,totalRolls;
+        public int pinnedDailies,rollCost;
+        public boolean pinMain,daylightCycle=true;
+        public int[] rarityWeights={780,180,35,5},blockPools={0,0,0,0},itemPools={0,0,0,0};
+        public Map<String,Data.RollRecord> rollHistory=Map.of();
         public boolean admin;
         public Data.Quest active;
         public List<Data.Quest> daily=List.of();
