@@ -1,0 +1,45 @@
+package dev.chunkprogression;
+
+import java.util.*;
+import net.minecraft.network.RegistryByteBuf;
+import net.minecraft.network.codec.PacketCodec;
+import net.minecraft.network.codec.PacketCodecs;
+import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.util.Identifier;
+
+public final class Net {
+    public record Action(String json) implements CustomPayload {
+        public static final Id<Action> ID=new Id<>(Identifier.of("chunkprogression","action"));
+        public static final PacketCodec<RegistryByteBuf,Action> CODEC=PacketCodec.tuple(PacketCodecs.string(4096),Action::json,Action::new);
+        @Override public Id<? extends CustomPayload> getId(){return ID;}
+    }
+    public record Snapshot(String json) implements CustomPayload {
+        public static final Id<Snapshot> ID=new Id<>(Identifier.of("chunkprogression","snapshot"));
+        public static final PacketCodec<RegistryByteBuf,Snapshot> CODEC=PacketCodec.tuple(PacketCodecs.string(1048576),Snapshot::json,Snapshot::new);
+        @Override public Id<? extends CustomPayload> getId(){return ID;}
+    }
+    public record Notice(String json) implements CustomPayload {
+        public static final Id<Notice> ID=new Id<>(Identifier.of("chunkprogression","notice"));
+        public static final PacketCodec<RegistryByteBuf,Notice> CODEC=PacketCodec.tuple(PacketCodecs.string(4096),Notice::json,Notice::new);
+        @Override public Id<? extends CustomPayload> getId(){return ID;}
+    }
+    public static final class Request {
+        public String type="", dimension="", item="";
+        public int x,z,index,amount;
+        public Request(){}
+        public Request(String type){this.type=type;}
+    }
+    public static final class View {
+        public String dimension="";
+        public int level,xp,xpRequired,rolls,main,playerX,playerZ;
+        public long coins,nextCost,day;
+        public boolean admin;
+        public Data.Quest active;
+        public List<Data.Quest> daily=List.of();
+        public List<Catalog.Offer> shop=List.of();
+        public Map<String,List<String>> open=Map.of();
+        public Map<String,Map<String,FundView>> funds=Map.of();
+    }
+    public record FundView(long paid,long cost){}
+    public record Message(String type,String text,String item,int rarity){}
+}

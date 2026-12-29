@@ -1,0 +1,1 @@
+{"required":true,"package":"dev.chunkprogression.mixin","compatibilityLevel":"JAVA_21","client":["ClientChunkMixin","ClientEntityMixin"],"injectors":{"defaultRequire":1}}

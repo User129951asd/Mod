@@ -1,0 +1,39 @@
+name: Build Chunk Progression
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Compile and run tests
+        run: gradle build --no-daemon
+      - name: Upload mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunk-progression
+          path: |
+            build/libs/chunk-progression-*.jar
+            !build/libs/*-sources.jar
+          if-no-files-found: error
+      - name: Publish experimental build
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="alpha-${GITHUB_SHA:0:8}"
+          jar=$(find build/libs -name 'chunk-progression-*.jar' ! -name '*-sources.jar' -print -quit)
+          test -n "$jar"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --title "Chunk Progression | ${tag}" --prerelease --notes 'Экспериментальная сборка: компиляция и автоматические тесты пройдены. Игровые механики ещё требуют проверки в Minecraft 1.21.1.'
+          gh release upload "$tag" "$jar" --clobber
