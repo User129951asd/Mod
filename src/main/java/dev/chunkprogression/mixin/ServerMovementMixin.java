@@ -15,10 +15,11 @@ public abstract class ServerMovementMixin {
     @Shadow public ServerPlayerEntity player;
     // Schedule on the server thread before checking progression state. Vanilla's own
     // forceMainThread invocation throws on the networking thread before this injection.
-    @Inject(method="onPlayerMove",at=@At(value="INVOKE",target="Lnet/minecraft/network/NetworkThreadUtils;forceMainThread(Lnet/minecraft/network/packet/Packet;Lnet/minecraft/network/listener/PacketListener;Lnet/minecraft/server/world/ServerWorld;)V",shift=At.Shift.AFTER),cancellable=true,require=0)
+    @Inject(method="onPlayerMove",at=@At(value="INVOKE",target="Lnet/minecraft/network/NetworkThreadUtils;forceMainThread(Lnet/minecraft/network/packet/Packet;Lnet/minecraft/network/listener/PacketListener;Lnet/minecraft/server/world/ServerWorld;)V",shift=At.Shift.AFTER),cancellable=true,require=1)
     private void progression$boundary(PlayerMoveC2SPacket packet,CallbackInfo ci){
         if(ChunkProgression.engine==null)return;
         double x=packet.getX(player.getX()),z=packet.getZ(player.getZ());
+        if(!Double.isFinite(x)||!Double.isFinite(z))return;
         if(!ChunkProgression.engine.allowed(player.getServerWorld(),x,z)&&
            ChunkProgression.engine.allowed(player.getServerWorld(),player.getX(),player.getZ())){
             ((ServerPlayNetworkHandler)(Object)this).requestTeleport(player.getX(),player.getY(),player.getZ(),player.getYaw(),player.getPitch());

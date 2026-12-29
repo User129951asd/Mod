@@ -6,6 +6,7 @@ import dev.chunkprogression.Net;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 import java.util.*;
 
 public final class ProgressionScreen extends Screen {
@@ -14,7 +15,7 @@ public final class ProgressionScreen extends Screen {
     private final List<Hit> hits=new ArrayList<>();
     private final Map<String,Float> hover=new HashMap<>();
     private final Map<String,Long> press=new HashMap<>();
-    private int tab,scroll,section,centerX,centerZ,selX,selZ,amount=10,adminXp=100,adminChunks=1;
+    private int tab,scroll,section,centerX,centerZ,selX,selZ,amount=10,adminXp=100,adminChunks=1,adminMission=0;
     private boolean mapInit,selected;
     private int left,top,cw,ch;
     private long opened=System.currentTimeMillis();
@@ -80,6 +81,7 @@ public final class ProgressionScreen extends Screen {
             c.fill(width-100,height-32,width-8,height-8,0xf0251b40);
             text(c,"Контейнер...",width-94,height-23,ACCENT,82);
         }
+        ProgressionClient.drawHud(c);
     }
     private void heading(DrawContext c,String title,String sub){
         text(c,title,left+4,top+4,TEXT,cw-8);text(c,sub,left+4,top+18,MUTED,cw-8);
@@ -160,13 +162,15 @@ public final class ProgressionScreen extends Screen {
         int color=result==null?ACCENT:animation?mix(ACCENT,0xffe3c8ff,(float)(.5+.5*Math.sin(elapsed/80d))):ProgressionClient.rarityColor(result.rarity());
         int r=animation?24+(int)(Math.sin(elapsed/130d)*4):24;
         for(int i=0;i<32;i++){double a=i*Math.PI/16+(animation?elapsed/450d:0);int x=cx+(int)(Math.cos(a)*(r+12)),y=cy+(int)(Math.sin(a)*(r+7));c.fill(x,y,x+2,y+2,color);}
-        c.fill(cx-r,cy-r,cx+r,cy+r,0xff2b1f49);c.fill(cx-r,cy-r,cx+r,cy-r+2,color);c.fill(cx-r,cy+r-2,cx+r,cy+r,color);
+        Identifier texture=Identifier.of("chunkprogression",result!=null&&(!animation||elapsed>1100)?"textures/gui/container_open.png":"textures/gui/container_closed.png");
+        int iconSize=animation?44+(int)(Math.sin(elapsed/105d)*4):48;
+        c.drawTexture(texture,cx-iconSize/2,cy-iconSize/2,iconSize,iconSize,0f,0f,64,64,64,64);
         if(result!=null&&!animation){
-            c.getMatrices().push();c.getMatrices().translate(cx-16,cy-16,0);c.getMatrices().scale(2,2,1);c.drawItem(ProgressionClient.stack(result.item()),0,0);c.getMatrices().pop();
+            c.getMatrices().push();c.getMatrices().translate(cx-16,cy-25,0);c.getMatrices().scale(2,2,1);c.drawItem(ProgressionClient.stack(result.item()),0,0);c.getMatrices().pop();
             c.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(ProgressionClient.itemName(result.item()),cw-16),cx,cy+r+7,TEXT);
             c.drawCenteredTextWithShadow(textRenderer,ProgressionClient.rarityName(result.rarity()),cx,cy+r+19,color);
         }else{
-            c.drawCenteredTextWithShadow(textRenderer,animation?"◆":"◇",cx,cy-4,color);
+            
             c.drawCenteredTextWithShadow(textRenderer,animation?"Открытие...":"",cx,cy+r+9,MUTED);
         }
         int y=height-36,bw=(cw-14)/2;
@@ -216,7 +220,11 @@ public final class ProgressionScreen extends Screen {
         button(c,"xpPlus","+100 XP",left+8+bw*2,y,bw,21,mx,my,true,false,()->adminXp=Math.min(1000000,adminXp+100));
         y+=25;
         button(c,"dailyRefresh","Обновить ежедневные",left+4,y,cw-8,20,mx,my,true,false,()->ProgressionClient.request(new Net.Request("admin_daily")));
-        y+=24;button(c,"mainDone","Выполнить текущий главный",left+4,y,cw-8,20,mx,my,v.active!=null,false,()->{Net.Request r=new Net.Request("admin_complete");r.index=-1;ProgressionClient.request(r);});
+        y+=24;
+        if(adminMission==0)adminMission=Math.min(100,v.main+1);
+        button(c,"missionMinus","‹",left+4,y,bw,20,mx,my,true,false,()->adminMission=Math.max(1,adminMission-1));
+        button(c,"mainDone","Главное #"+adminMission,left+6+bw,y,bw,20,mx,my,true,false,()->{Net.Request r=new Net.Request("admin_main_at");r.index=adminMission;ProgressionClient.request(r);adminMission=Math.min(100,adminMission+1);});
+        button(c,"missionPlus","›",left+8+bw*2,y,bw,20,mx,my,true,false,()->adminMission=Math.min(100,adminMission+1));
         y+=24;for(int i=0;i<3;i++){int idx=i;button(c,"dailyDone"+i,"Daily "+(i+1),left+4+i*(bw+2),y,bw,20,mx,my,i<v.daily.size()&&!v.daily.get(i).complete,false,()->{Net.Request r=new Net.Request("admin_complete");r.index=idx;ProgressionClient.request(r);});}
         y+=24;button(c,"chunkMinus","-1",left+4,y,bw,20,mx,my,true,false,()->adminChunks=Math.max(1,adminChunks-1));
         button(c,"chunkOpen","Открыть "+adminChunks,left+6+bw,y,bw,20,mx,my,true,false,()->{Net.Request r=new Net.Request("admin_chunks");r.amount=adminChunks;ProgressionClient.request(r);});

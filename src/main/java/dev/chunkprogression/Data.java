@@ -10,7 +10,7 @@ public final class Data {
     public Map<String, Region> worlds = new HashMap<>();
 
     public static final class Config {
-        public int firstChunkCost = 90, chunkCostIncrement = 22, maxChunkCost = 2500;
+        public int firstChunkCost = 90, chunkCostIncrement = 8, maxChunkCost = 2500;
         public int baseXp = 100, xpIncrement = 35;
         public int dailyXp = 35, dailyCoins = 30;
         public int mainXp = 100, mainCoins = 90;
@@ -44,7 +44,7 @@ public final class Data {
     }
 
     public static final class Quest {
-        public String kind="", target="";
+        public String kind="", target="", dimension="";
         public int amount, progress, xp, coins;
         public long base=-1;
         public boolean complete;
@@ -74,6 +74,7 @@ public final class Data {
     public static final class NaturalChunk {
         /** Bit index = (y - world minimum Y) * 256 + local z * 16 + local x. */
         public long[] words = new long[0];
+        public Map<String,Long> counts = new HashMap<>();
         public int minY;
         private transient BitSet bits;
         public BitSet bits() { if(bits==null)bits=BitSet.valueOf(words);return bits; }

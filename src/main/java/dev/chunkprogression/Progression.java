@@ -92,14 +92,15 @@ public final class Progression {
                     n.bits().set(n.index(x,y,z));collected.merge(Registries.BLOCK.getId(block.getBlock()).toString(),1L,Long::sum);
                 }
             }
-        n.snapshot();collected.forEach(r::adjust);r.open.put(key(cx,cz),n);dirty=true;
+        n.snapshot();n.counts.putAll(collected);collected.forEach(r::adjust);r.open.put(key(cx,cz),n);dirty=true;
     }
     public void blockChanged(ServerWorld w,BlockPos pos,BlockState old,BlockState updated){
         if(old==null||old.getBlock()==updated.getBlock())return;
         Region r=state.worlds.get(id(w));if(r==null)return;
         NaturalChunk n=r.open.get(key(pos.getX()>>4,pos.getZ()>>4));
         if(n!=null&&n.remove(pos.getX(),pos.getY(),pos.getZ())){
-            r.adjust(Registries.BLOCK.getId(old.getBlock()).toString(),-1);dirty=true;
+            String blockId=Registries.BLOCK.getId(old.getBlock()).toString();
+            r.adjust(blockId,-1);n.counts.computeIfPresent(blockId,(k,value)->value<=1?null:value-1);dirty=true;
         }
     }
     private BlockPos safeAt(ServerWorld w,int x,int z){
@@ -193,7 +194,7 @@ public final class Progression {
         Break b=breaking.remove(p.getUuid());if(b==null||!b.pos.equals(pos)||!b.natural)return;
         Player d=data(p);
         if(d.active!=null&&"mine".equals(d.active.kind)&&d.active.target.equals(b.block))d.active.add(1);
-        for(Quest q:d.daily)if("mine".equals(q.kind)&&q.target.equals(b.block))q.add(1);
+        for(Quest q:d.daily)if("mine".equals(q.kind)&&q.target.equals(b.block)&&(q.dimension.isEmpty()||q.dimension.equals(id(p.getServerWorld()))))q.add(1);
         dirty=true;check(p,d);
     }
     private int stat(ServerPlayerEntity p,Identifier id){return p.getStatHandler().getStat(Stats.CUSTOM.getOrCreateStat(id));}
@@ -234,7 +235,7 @@ public final class Progression {
         return false;
     }
     private Quest dailyQuest(ServerPlayerEntity p,Player d,String kind,String target,int amount){
-        Quest q=new Quest(kind,target,amount,config.dailyXp+Math.min(60,d.level/2),config.dailyCoins+Math.min(70,d.level/2));baseline(p,d,q);return q;
+        Quest q=new Quest(kind,target,amount,config.dailyXp+Math.min(60,d.level/2),config.dailyCoins+Math.min(70,d.level/2));if("mine".equals(kind))q.dimension=id(p.getServerWorld());baseline(p,d,q);return q;
     }
     private List<Quest> generate(ServerPlayerEntity p,Player d){
         int tier=Math.min(5,(d.level-1)/20);
@@ -272,7 +273,7 @@ public final class Progression {
         for(int i=0;i<d.daily.size();i++){
             Quest q=d.daily.get(i);
             if(!q.complete&&q.progress<q.amount&&"mine".equals(q.kind)&&
-                region(p.getServerWorld()).remaining(q.target)<q.amount-q.progress){
+                state.worlds.getOrDefault(q.dimension.isEmpty()?id(p.getServerWorld()):q.dimension,new Region()).remaining(q.target)<q.amount-q.progress){
                 Set<String> kinds=new HashSet<>();for(Quest existing:d.daily)kinds.add(existing.kind);
                 String fallback=!kinds.contains("walk")?"walk":!kinds.contains("jump")?"jump":"sneak";
                 d.daily.set(i,dailyQuest(p,d,fallback,"",fallback.equals("walk")?80:14));
@@ -340,10 +341,10 @@ public final class Progression {
     private void contribute(ServerPlayerEntity p,Net.Request req){
         ServerWorld w=p.getServerWorld();Region r=region(w);Player d=data(p);
         if(!id(w).equals(req.dimension)||Math.abs((long)req.x)>1874999L||Math.abs((long)req.z)>1874999L||!r.adjacent(req.x,req.z)||req.amount<=0)return;
-        if(d.coins<=0){notice(p,"error","Недостаточно Космонов","",0);return;}
         String key=key(req.x,req.z);
+        if(d.coins<=0&&!r.funds.containsKey(key)){notice(p,"error","Недостаточно Космонов","",0);return;}
         Funding f=r.funds.computeIfAbsent(key,k->new Funding(config.cost(r.open.size())));
-        long paid=f.contribute(d,p.getUuidAsString(),req.amount);if(paid<=0)return;
+        long paid=f.contribute(d,p.getUuidAsString(),req.amount);if(paid<=0&&f.paid<f.cost){notice(p,"error","Недостаточно Космонов","",0);return;}
         dirty=true;
         if(f.paid>=f.cost){
             try{scan(w,r,req.x,req.z);r.funds.remove(key);save();announce("Открыт чанк ("+req.x+", "+req.z+")");}
@@ -370,7 +371,13 @@ public final class Progression {
         if(total<=0)return 0;
         int n=random.nextInt(total);for(int i=0;i<4;i++){n-=MathHelper.clamp(weights[i],0,10000);if(n<0)return i;}return 0;
     }
-    private int itemRarity(ItemStack s){return switch(s.getRarity()){case COMMON->0;case UNCOMMON->1;case RARE->2;case EPIC->3;};}
+    private int itemRarity(ItemStack s){
+        String path=Registries.ITEM.getId(s.getItem()).getPath();
+        if(Set.of("netherite_block","dragon_egg","elytra","beacon","nether_star","enchanted_golden_apple","netherite_ingot").contains(path))return 3;
+        if(Set.of("diamond_block","emerald_block","ancient_debris","diamond","shulker_shell","totem_of_undying","netherite_scrap","heart_of_the_sea","crying_obsidian","echo_shard","conduit").contains(path))return 2;
+        if(Set.of("gold_block","iron_block","lapis_block","redstone_block","obsidian","gold_ingot","iron_ingot","ender_pearl","blaze_rod","golden_apple","amethyst_block").contains(path))return 1;
+        return switch(s.getRarity()){case COMMON->0;case UNCOMMON->1;case RARE->2;case EPIC->3;};
+    }
     private boolean eligible(Item i,boolean blocks){
         if(i==Items.AIR||blocks!=(i instanceof BlockItem))return false;
         String path=Registries.ITEM.getId(i).getPath();
@@ -400,6 +407,12 @@ public final class Progression {
         Quest q=index<0?d.active:index<d.daily.size()?d.daily.get(index):null;
         if(q!=null&&!q.complete){q.progress=q.amount;check(p,d);}send(p);save();
     }
+    public void adminMainAt(ServerPlayerEntity p,int number){
+        if(!p.hasPermissionLevel(2)||number<1||number>Catalog.MAIN.size())return;
+        Player d=data(p);d.main=number-1;d.active=Catalog.main(d.main,config);baseline(p,d,d.active);
+        // Operator test: skip earlier tasks without awarding their rewards.
+        d.active.progress=d.active.amount;check(p,d);dirty=true;send(p);save();
+    }
     public void adminChunks(ServerPlayerEntity p,int count){
         if(!p.hasPermissionLevel(2))return;ServerWorld w=p.getServerWorld();Region r=region(w);count=MathHelper.clamp(count,1,32);
         for(int i=0;i<count;i++){
@@ -426,6 +439,7 @@ public final class Progression {
                 case "admin_xp" -> adminXp(p,req.amount);
                 case "admin_daily" -> refresh(p);
                 case "admin_complete" -> adminComplete(p,req.index);
+                case "admin_main_at" -> adminMainAt(p,req.index);
                 case "admin_chunks" -> adminChunks(p,req.amount);
                 default -> {return;}
             }

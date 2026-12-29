@@ -57,6 +57,8 @@ public final class ChunkProgression implements ModInitializer {
                 ServerPlayerEntity p=context.getSource().getPlayerOrThrow();if(engine!=null){engine.adminXp(p,IntegerArgumentType.getInteger(context,"amount"));}return 1;})))
             .then(CommandManager.literal("daily").executes(context->{if(engine!=null)engine.refresh(context.getSource().getPlayerOrThrow());return 1;}))
             .then(CommandManager.literal("main").executes(context->{if(engine!=null)engine.adminComplete(context.getSource().getPlayerOrThrow(),-1);return 1;}))
+            .then(CommandManager.literal("mission").then(CommandManager.argument("number",IntegerArgumentType.integer(1,100)).executes(context->{
+                if(engine!=null)engine.adminMainAt(context.getSource().getPlayerOrThrow(),IntegerArgumentType.getInteger(context,"number"));return 1;})))
             .then(CommandManager.literal("chunks").then(CommandManager.argument("count",IntegerArgumentType.integer(1,32)).executes(context->{
                 if(engine!=null)engine.adminChunks(context.getSource().getPlayerOrThrow(),IntegerArgumentType.getInteger(context,"count"));return 1;}))));
         });

@@ -20,6 +20,10 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.longs.LongSets;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.*;
@@ -28,7 +32,7 @@ public final class ProgressionClient implements ClientModInitializer {
     private static final Gson GSON=new Gson();
     public static volatile Net.View view;
     // Immutable snapshot, safe to read on world-render worker threads.
-    private static volatile Map<String,Set<String>> opened=Map.of();
+    private static volatile Map<String,LongSet> opened=Map.of();
     private static volatile String renderDimension="";
     private static KeyBinding key;
     private static final Deque<Net.Message> queue=new ArrayDeque<>();
@@ -43,8 +47,8 @@ public final class ProgressionClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Net.Snapshot.ID,(payload,context)->context.client().execute(()->{
             try{
                 Net.View v=GSON.fromJson(payload.json(),Net.View.class);
-                Map<String,Set<String>> copy=new HashMap<>();v.open.forEach((k,list)->copy.put(k,Set.copyOf(list)));
-                Map<String,Set<String>> immutable=Map.copyOf(copy);boolean changed=!opened.equals(immutable);
+                Map<String,LongSet> copy=new HashMap<>();v.open.forEach((k,list)->{LongOpenHashSet set=new LongOpenHashSet(list.size());for(String coord:list){int[] c=Data.coords(coord);set.add(ChunkPos.toLong(c[0],c[1]));}copy.put(k,LongSets.unmodifiable(set));});
+                Map<String,LongSet> immutable=Map.copyOf(copy);boolean changed=!opened.equals(immutable);
                 view=v;opened=immutable;
                 if(changed&&context.client().world!=null)context.client().worldRenderer.reload();
             }catch(RuntimeException e){dev.chunkprogression.ChunkProgression.LOG.warn("Invalid progression snapshot",e);}
@@ -70,8 +74,8 @@ public final class ProgressionClient implements ClientModInitializer {
         HudRenderCallback.EVENT.register((context,tickCounter)->drawHud(context));
     }
     public static boolean hidden(BlockPos p){
-        Set<String> chunks=opened.get(renderDimension);
-        return chunks!=null&&!chunks.contains(Data.key(p.getX()>>4,p.getZ()>>4));
+        LongSet chunks=opened.get(renderDimension);
+        return chunks!=null&&!chunks.contains(ChunkPos.toLong(p));
     }
     public static void request(Net.Request request){
         if(!ClientPlayNetworking.canSend(Net.Action.ID))return;
@@ -121,7 +125,7 @@ public final class ProgressionClient implements ClientModInitializer {
             default -> q.target;
         };
     }
-    private static void drawHud(DrawContext ctx){
+    static void drawHud(DrawContext ctx){
         MinecraftClient c=MinecraftClient.getInstance();if(c.player==null)return;
         int width=ctx.getScaledWindowWidth(),height=ctx.getScaledWindowHeight();long now=System.currentTimeMillis();
         if(toast!=null&&now-toastAt<3000){
