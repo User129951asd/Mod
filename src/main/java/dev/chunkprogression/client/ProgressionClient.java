@@ -44,7 +44,7 @@ public final class ProgressionClient implements ClientModInitializer {
     private static int lastTickCard=-1;
     private static long lastTickSound;
     public static final long ROLL_DURATION=Net.ROLL_MS;
-    public static final int ROLL_TARGET=35;
+    public static final int ROLL_TARGET=27;
     public record RollCard(String item,int rarity){}
     private static List<RollCard> rollStrip=List.of();
     public static final int[] RARITY={0xffa1a8c6,0xff59aaff,0xffb271ff,0xffffce6b};
@@ -129,12 +129,18 @@ public final class ProgressionClient implements ClientModInitializer {
     public static int rarityColor(int r){return RARITY[Math.min(3,Math.max(0,r))];}
     public static String rarityName(int r){return RARITY_NAMES[Math.min(3,Math.max(0,r))];}
     public static boolean rolling(){return roll!=null&&System.currentTimeMillis()-rollAt<ROLL_DURATION;}
-    public static boolean rollBusy(){return rolling()||(rollRequestedAt!=0&&System.currentTimeMillis()-rollRequestedAt<1800);}
+    public static boolean rollBusy(){return (view!=null&&view.prizePending)||rolling()||(rollRequestedAt!=0&&System.currentTimeMillis()-rollRequestedAt<1800);}
     public static Net.Message rollMessage(){return roll;}
     public static List<RollCard> rollCards(){return rollStrip;}
     public static long rollElapsed(){return System.currentTimeMillis()-rollAt;}
-    public static void startRoll(boolean blocks){
-        if(rollBusy())return;rollRequestedAt=System.currentTimeMillis();request(new Net.Request(blocks?"roll_block":"roll_item"));
+    public static void startRoll(String category){
+        if(rollBusy())return;rollRequestedAt=System.currentTimeMillis();request(new Net.Request("roll_"+category));
+    }
+    public static void skipRoll(){
+        if(!rolling())return;
+        rollAt=System.currentTimeMillis()-ROLL_DURATION;rollPlayed=true;
+        if(ClientPlayNetworking.canSend(Net.Action.ID))ClientPlayNetworking.send(new Net.Action("skip_roll"));
+        chime(1.1f+.16f*roll.rarity(),.32f);
     }
     public static double rollPosition(){
         double t=Math.max(0,Math.min(1,rollElapsed()/(double)ROLL_DURATION));
@@ -148,19 +154,18 @@ public final class ProgressionClient implements ClientModInitializer {
         }
     }
     private static List<RollCard> makeStrip(Net.Message result){
-        boolean blocks="block".equals(result.text());
+        String category=result.text();
         List<List<RollCard>> pools=List.of(new ArrayList<>(),new ArrayList<>(),new ArrayList<>(),new ArrayList<>());
         for(Item item:Registries.ITEM){
-            if(dev.chunkprogression.Relics.items.indexOf(item)>=100||item==Items.AIR||blocks!=(item instanceof BlockItem))continue;
-            Identifier id=Registries.ITEM.getId(item);if(!Catalog.rewardIdAllowed(id.getPath()))continue;
-            int vanilla=switch(item.getDefaultStack().getRarity()){case COMMON->0;case UNCOMMON->1;case RARE->2;case EPIC->3;};
-            int rarity=Catalog.rewardTier(id.getPath(),vanilla);pools.get(rarity).add(new RollCard(id.toString(),rarity));
+            if(!dev.chunkprogression.Rewards.eligible(item,category))continue;
+            Identifier id=Registries.ITEM.getId(item);
+            int rarity=dev.chunkprogression.Rewards.tier(item);pools.get(rarity).add(new RollCard(id.toString(),rarity));
         }
         int[] weight=view!=null?view.rarityWeights:new int[]{780,180,35,5};
         int total=0;for(int i=0;i<4;i++)if(!pools.get(i).isEmpty())total+=Math.max(0,weight[i]);
         Random random=new Random();List<RollCard> strip=new ArrayList<>();
         RollCard winner=new RollCard(result.item(),result.rarity());
-        for(int i=0;i<55;i++){
+        for(int i=0;i<42;i++){
             if(i==ROLL_TARGET||total<=0){strip.add(winner);continue;}
             int n=random.nextInt(total),tier=0;
             for(int t=0;t<4;t++)if(!pools.get(t).isEmpty()){n-=Math.max(0,weight[t]);if(n<0){tier=t;break;}}

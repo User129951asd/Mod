@@ -11,10 +11,16 @@ import static dev.chunkprogression.Data.*;
 public final class Sites {
     public static boolean unstable(int x,int z){return (x!=0||z!=0)&&Math.floorMod(x*31+z*17,4)==0;}
     static final String RIFT="chunkprogression:echo";
-    static final int[] tiers={1,0,1,1,2,2,0,1,2,3,1,0,1,2,0,1,2,3,3,4};
+    static final int[] tiers={1,0,1,1,2,2,0,1,2,3,1,0,1,2,0,1,2,3,3,4,1,1,0,2,1,2,1,0};
     // Fixed expedition trail relative to spawn. The story terminals never repeat.
     static final int[][] oldRoute={{2,1},{1,1},{4,1},{3,1},{1,0},{4,2},{2,0},{-2,1},{-1,-2},{-2,2},{4,3},{3,3},{-2,-1},{0,3},{2,3},{-3,-3},{2,-2},{-3,2},{-3,1},{-3,0}};
     static final int[][] route={{7,4},{5,1},{13,6},{10,2},{1,0},{14,10},{3,3},{-11,-8},{-16,-1},{-5,17},{10,12},{6,15},{-7,-11},{-1,14},{2,11},{0,-16},{10,-12},{-10,14},{-13,9},{-17,5}};
+    static final int[][] extraRoute={{9,-9},{18,-4},{-9,11},{-16,-15},{20,15},{-20,10},{-4,-21},{0,20}};
+    static int optional(Region area,int x,int z){
+        int dx=x-(area.anchorX>>4),dz=z-(area.anchorZ>>4);
+        for(int i=0;i<extraRoute.length;i++)if(dx==extraRoute[i][0]&&dz==extraRoute[i][1])return 20+i;
+        return -1;
+    }
     static List<String> footprint(Region r,int x,int z){
         if(!r.compactLayout)for(int t:new int[]{0,2,3,9,10,13,17,19}){
             int a=(r.anchorX>>4)+route[t][0],b=(r.anchorZ>>4)+route[t][1];
@@ -40,11 +46,14 @@ public final class Sites {
         if(!d.equals(RIFT)){
             int[] first=coords(footprint(r,x,z).getFirst());
             int t=planned(r,first[0],first[1]);if(t>=0)return t;
+            int extra=optional(r,x,z);if(extra>=0)return extra;
             if(!r.compactLayout&&Math.max(Math.abs(dx),Math.abs(dz))<=18)return -1;
             if(Math.abs(dx)<=4&&Math.abs(dz)<=4)return -1;
         }
         Random rand=new Random(w.getSeed()^(x*341873128712L+z*132897987541L));
-        return rand.nextInt(d.equals(RIFT)?40:180)==0?new int[]{6,1,14,7,12,2,0,15,8,16}[rand.nextInt(10)]:-1;
+        if(rand.nextInt(d.equals(RIFT)?40:180)!=0)return -1;
+        int old=rand.nextInt(10);
+        return rand.nextBoolean()?20+rand.nextInt(extraRoute.length):new int[]{6,1,14,7,12,2,0,15,8,16}[old];
     }
     record Probe(ServerWorld w,Region r,int x,int z){}
     final Deque<Probe> queue=new ArrayDeque<>();
@@ -53,8 +62,9 @@ public final class Sites {
         for(int dx=-12;dx<=12;dx++)for(int dz=-12;dz<=12;dz++){
             if(dx*dx+dz*dz>144)continue;
             int a=x+dx,b=z+dz;String k=key(a,b);
-            Probe probe=new Probe(w,r,a,b);if(r.surveyed.contains(k)||!waiting.add(probe))continue;
             int type=plan(w,r,a,b);
+            if(type>=20&&!r.open.containsKey(k))r.markers.put(k,tiers[type]);
+            Probe probe=new Probe(w,r,a,b);if(r.surveyed.contains(k)||!waiting.add(probe))continue;
             if(type>=0)r.markers.put(k,tiers[type]);
             queue.addLast(probe);
         }
@@ -117,6 +127,116 @@ public final class Sites {
         }
         set(w,o.up(3),lamp);
     }
+    private static void column(ServerWorld w,BlockPos p,Block b,int height){
+        for(int h=0;h<height;h++)set(w,p.up(h),b);
+    }
+    private static void platform(ServerWorld w,BlockPos o,int radius,Block floor){
+        for(int x=-radius;x<=radius;x++)for(int z=-radius;z<=radius;z++){
+            BlockPos p=o.add(x,0,z);set(w,p.down(),floor);
+            for(int h=0;h<6;h++)set(w,p.up(h),Blocks.AIR);
+            if((Math.abs(x)==radius&&Math.abs(z)==radius)||x==0&&z==0)
+                for(int h=2;h<20&&w.getBlockState(p.down(h)).isReplaceable();h++)set(w,p.down(h),floor);
+        }
+    }
+    // Eight independent silhouettes and material palettes, all inside one chunk.
+    static void extra(ServerWorld w,BlockPos o,int type){
+        Block floor=new Block[]{Blocks.CRACKED_STONE_BRICKS,Blocks.CUT_COPPER,Blocks.MOSS_BLOCK,Blocks.PRISMARINE_BRICKS,Blocks.STONE_BRICKS,Blocks.SMOOTH_SANDSTONE,Blocks.PACKED_ICE,Blocks.SPRUCE_PLANKS}[type];
+        platform(w,o,6,floor);
+        switch(type){
+            case 0->{ // Charred library: collapsed bookcases, black rafters and brick fragments.
+                for(int x=-5;x<=5;x++)for(int z=-5;z<=5;z++){
+                    if(Math.abs(x)==5||Math.abs(z)==5)
+                        column(w,o.add(x,0,z),Blocks.CRACKED_STONE_BRICKS,1+Math.floorMod(x*7+z*11,5));
+                    if((x==-3||x==3)&&z>-4&&z<4)column(w,o.add(x,0,z),z%3==0?Blocks.COAL_BLOCK:Blocks.BOOKSHELF,3);
+                    if(z==-2||z==2)set(w,o.add(x,4,z),Blocks.DARK_OAK_LOG);
+                }
+                set(w,o,Blocks.LECTERN);set(w,o.add(1,0,0),Blocks.SOUL_LANTERN);
+            }
+            case 1->{ // Copper wind tower with a vertical shaft and asymmetrical blades.
+                for(int h=0;h<13;h++){int r=h<4?3:h<9?2:1;
+                    for(int x=-r;x<=r;x++)for(int z=-r;z<=r;z++)if(Math.abs(x)==r||Math.abs(z)==r)
+                        set(w,o.add(x,h,z),(x+z+h)%4==0?Blocks.OXIDIZED_COPPER:Blocks.CUT_COPPER);
+                }
+                for(int j=-5;j<=5;j++)for(int k=-1;k<=1;k++){
+                    set(w,o.add(j,10+k,0),Blocks.STRIPPED_DARK_OAK_LOG);
+                    set(w,o.add(k,10+j,0),Blocks.WHITE_WOOL);
+                }
+                for(int h=0;h<3;h++)set(w,o.add(0,h,-3),Blocks.AIR);
+                set(w,o.up(13),Blocks.LIGHTNING_ROD);
+            }
+            case 2->{ // Overgrown greenhouse with glass vault and plants.
+                for(int z=-5;z<=5;z++)for(int x=-5;x<=5;x++){
+                    if(Math.abs(x)==5)column(w,o.add(x,0,z),z%3==0?Blocks.WAXED_COPPER_BLOCK:Blocks.GREEN_STAINED_GLASS,3);
+                    set(w,o.add(x,7-Math.abs(x),z),z%3==0?Blocks.CUT_COPPER:Blocks.GLASS);
+                    if(Math.abs(x)==3&&z%2==0){set(w,o.add(x,0,z),Blocks.FLOWERING_AZALEA);set(w,o.add(x,1,z),Blocks.AZALEA_LEAVES);}
+                }
+                for(int z=-5;z<=5;z++)set(w,o.add(0,0,z),Blocks.MOSS_CARPET);
+                set(w,o.add(2,0,-1),Blocks.COMPOSTER);
+            }
+            case 3->{ // Prismarine sluice with water channel and sea lantern gate.
+                for(int z=-6;z<=6;z++)for(int x=-3;x<=3;x++){
+                    if(Math.abs(x)==3)column(w,o.add(x,0,z),Blocks.DARK_PRISMARINE,2);
+                    else if(Math.abs(x)==2)column(w,o.add(x,0,z),Blocks.PRISMARINE_BRICKS,1);else if(Math.abs(x)<=1){set(w,o.add(x,-1,z),Blocks.PRISMARINE);set(w,o.add(x,0,z),z==6||z==-6?Blocks.SEA_LANTERN:Blocks.WATER);}
+                }
+                for(int z:new int[]{-3,3})for(int x=-4;x<=4;x++){
+                    column(w,o.add(x,1,z),Math.abs(x)==4?Blocks.PRISMARINE_BRICKS:Blocks.IRON_BARS,4);
+                    set(w,o.add(x,5,z),Blocks.SEA_LANTERN);
+                }
+            }
+            case 4->{ // A watch fort with battlements, four towers and a low courtyard.
+                for(int x=-5;x<=5;x++)for(int z=-5;z<=5;z++){
+                    if(Math.abs(x)==5||Math.abs(z)==5){
+                        if(z==-5&&Math.abs(x)<=1)continue;
+                        column(w,o.add(x,0,z),Blocks.STONE_BRICKS,3+(x+z&1));
+                    }
+                    if(Math.abs(x)==4&&Math.abs(z)==4){
+                        column(w,o.add(x,0,z),Blocks.MOSSY_COBBLESTONE,7);
+                        for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)set(w,o.add(x+a,7,z+b),Blocks.DARK_OAK_PLANKS);
+                    }
+                }
+                set(w,o,Blocks.CAMPFIRE);set(w,o.add(2,0,2),Blocks.BARREL);
+            }
+            case 5->{ // Sandstone funerary arch and ceremonial pillars.
+                for(int z:new int[]{-3,3})for(int x:new int[]{-5,5}){
+                    column(w,o.add(x,0,z),Blocks.CHISELED_SANDSTONE,6);set(w,o.add(x,6,z),Blocks.GOLD_BLOCK);
+                }
+                for(int x=-5;x<=5;x++)for(int z=-1;z<=1;z++)
+                    set(w,o.add(x,9-Math.abs(x),z),x%2==0?Blocks.SMOOTH_SANDSTONE:Blocks.CHISELED_SANDSTONE);
+                for(int z=-5;z<=5;z++)set(w,o.add(0,-1,z),Blocks.YELLOW_TERRACOTTA);
+                set(w,o,Blocks.DECORATED_POT);
+            }
+            case 6->{ // Glacial lighthouse: fractured tapered spire.
+                for(int h=0;h<13;h++){
+                    int r=h<4?4:h<8?2:1;
+                    for(int x=-r;x<=r;x++)for(int z=-r;z<=r;z++)if(x*x+z*z<=r*r&&Math.floorMod(x*17+z*31+h,7)!=0)
+                        set(w,o.add(x,h,z),(x+z+h)%4==0?Blocks.BLUE_ICE:Blocks.PACKED_ICE);
+                }
+                for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++)set(w,o.add(x,13,z),Math.abs(x)==2||Math.abs(z)==2?Blocks.GLASS:Blocks.SEA_LANTERN);
+                set(w,o.up(14),Blocks.END_ROD);
+            }
+            case 7->{ // Split village fragment: two timber homes and a blasted lane.
+                for(int side:new int[]{-1,1}){
+                    int cx=side*3;
+                    for(int x=-2;x<=2;x++)for(int z=-4;z<=4;z++){
+                        if(Math.abs(x)==2||Math.abs(z)==4){
+                            if(z==-4&&x==0)continue;
+                            column(w,o.add(cx+x,0,z),Math.abs(x)==2&&Math.abs(z)==4?Blocks.OAK_LOG:Blocks.SPRUCE_PLANKS,3);
+                        }
+                        if(side<0||z<1)set(w,o.add(cx+x,5-Math.abs(x),z),Blocks.DARK_OAK_PLANKS);
+                    }
+                    set(w,o.add(cx,0,1),Blocks.BARREL);
+                }
+                for(int z=-6;z<=6;z++)set(w,o.add(0,-1,z),Blocks.COARSE_DIRT);
+            }
+        }
+        BlockPos treasure=o.add(-5,0,-5);set(w,treasure,Blocks.CHEST);
+        if(w.getBlockEntity(treasure) instanceof ChestBlockEntity box){
+            Item[] loot={Items.BOOK,Items.COPPER_INGOT,Items.WHEAT_SEEDS,Items.PRISMARINE_SHARD,Items.IRON_INGOT,Items.GOLD_NUGGET,Items.PACKED_ICE,Items.OAK_LOG};
+            box.setStack(2,new ItemStack(loot[type],type==4?4:8));
+            box.setStack(6,new ItemStack(Items.BREAD,3));
+            box.setStack(13,new ItemStack(Relics.items.get(type),2));box.markDirty();
+        }
+    }
     static void build(ServerWorld w,Region r,int x,int z){
         int t=plan(w,r,x,z);String k=key(x,z);
         if(RIFT.equals(Progression.id(w))&&unstable(x,z)){
@@ -132,6 +252,11 @@ public final class Sites {
         if(t<0||r.sites.containsKey(k))return;
         int bx=x*16+8,bz=z*16+8;
         int y=Math.max(w.getBottomY()+6,Math.min(w.getTopY()-17,w.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES,bx,bz)));
+        if(t>=20){
+            BlockPos origin=new BlockPos(bx,y,bz);
+            extra(w,origin,t-20);
+            r.sites.put(k,t);r.heights.put(k,y);return;
+        }
         List<String> group=group(w,r,x,z);
         if(group.size()>1){
             int[] first=coords(group.getFirst());

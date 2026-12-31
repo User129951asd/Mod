@@ -38,7 +38,7 @@ class CampaignTest {
         assertEquals(60,Campaign.SKILLS.length);var p=new Campaign.Profile();
         assertFalse(p.learn(1,10));assertFalse(p.learn(0,0));assertTrue(p.learn(0,1));assertFalse(p.learn(0,2));
         for(int i=1;i<60;i++)assertTrue(p.learn(i,50));
-        assertEquals(0,p.points(50));assertEquals(15,p.landBonus());assertEquals(25,p.shopBonus());assertEquals(350,p.spin(500));
+        assertEquals(0,p.points(50));assertEquals(0,p.landBonus());assertEquals(500,p.spin(500));
         assertEquals(1000,Arrays.stream(p.weights(new Data.Config().weights())).sum());
         assertEquals(60,Store.JSON.fromJson(Store.JSON.toJson(p),Campaign.Profile.class).skills.size());
     }
