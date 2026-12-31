@@ -639,7 +639,7 @@ public final class ProgressionScreen extends Screen {
         if(v.legacy){heading(c,"Сюжет","Для новой кампании создайте новый мир.");return;}
         int active=Math.min(49,v.step);
         if(m.lastStory!=v.step||m.storyFocus<0){m.lastStory=v.step;m.storyFocus=active;}
-        heading(c,"Сюжет",v.step>=50?"Финал · "+Campaign.END[v.ending]:"Общая кампания · "+v.step+" / 50 · "+v.online+" в сети");
+        heading(c,"Сюжет",v.step>=50?"Финал · "+Campaign.END[v.ending]:"Общая кампания · "+v.step+" / 50 · "+v.online+" допущено");
         if(v.step>=50)button(c,"echo",v.dimension.equals("chunkprogression:echo")?"Домой":"Войти в Эхо",x+w-100,T+4,100,21,mx,my,true,true,()->action("travel",0,0));
         int sx=x+20,sy=60,dx=(w-40)/9,dy=22;
         for(int i=0;i<50;i++){

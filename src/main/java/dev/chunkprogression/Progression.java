@@ -339,7 +339,7 @@ public final class Progression {
         for(var t:DailyTasks.WOOD)recipe(choices,p,d,t.result(),t,boards);
         int cobble=held(p,"cobblestone")+(canMine(p,Blocks.STONE)?(int)Math.min(96,r.remaining("minecraft:stone")):0);
         for(var t:DailyTasks.STONE)recipe(choices,p,d,t.result(),t,cobble);
-        if(boards>=2){
+        if(boards>=4){
             for(String t:List.of("pickaxe","axe","shovel","hoe","sword"))
                 recipe(choices,p,d,"stone_"+t,t.equals("shovel")?1:t.equals("sword")||t.equals("hoe")?2:3,1,3,cobble);
             recipe(choices,p,d,"lever",1,1,12,Math.min(cobble,boards*2));
@@ -377,8 +377,14 @@ public final class Progression {
         Collections.shuffle(building,random);choices.addAll(building.stream().limit(3).toList());
         for(String food:List.of("bread","apple","carrot","baked_potato","cooked_beef","cooked_porkchop","cooked_chicken","cooked_cod","cooked_salmon","melon_slice","sweet_berries")){
             int n=held(p,food);
-            if(n>=2)choices.add(dailyQuest(p,d,"eat","minecraft:"+food,DailyTasks.amount(random,2,Math.min(6,n))));
+            if(n>=2&&p.getWorld().getDifficulty()!=net.minecraft.world.Difficulty.PEACEFUL)choices.add(dailyQuest(p,d,"eat","minecraft:"+food,DailyTasks.amount(random,2,Math.min(6,n))));
         }
+        Map<String,Integer> hostiles=new HashMap<>();
+        for(var mob:p.getServerWorld().getEntitiesByClass(net.minecraft.entity.mob.HostileEntity.class,p.getBoundingBox().expand(24),m->m.isAlive()&&open(p.getServerWorld(),m.getBlockPos()))){
+            hostiles.merge(Registries.ENTITY_TYPE.getId(mob.getType()).toString(),1,Integer::sum);
+        }
+        for(var e:hostiles.entrySet())if(e.getValue()>=2)
+            choices.add(dailyQuest(p,d,"kill",e.getKey(),DailyTasks.amount(random,2,Math.min(5,e.getValue()))));
         if(held(p,"fishing_rod")>0&&p.isTouchingWater())choices.add(dailyQuest(p,d,"fish","",DailyTasks.amount(random,2,5+tier)));
         if(p.isTouchingWater())choices.add(dailyQuest(p,d,"swim","",DailyTasks.amount(random,40,100+tier*20)));
         if(held(p,"ladder")>0||p.isClimbing())choices.add(dailyQuest(p,d,"climb","",DailyTasks.amount(random,12,40+tier*6)));
@@ -628,7 +634,7 @@ public final class Progression {
     }
     private final Sites sites=new Sites();
     private final Map<UUID,Integer> catches=new HashMap<>();
-    private List<String> online(){return server.getPlayerManager().getPlayerList().stream().map(ServerPlayerEntity::getUuidAsString).toList();}
+    private List<String> online(){return server.getPlayerManager().getPlayerList().stream().filter(p->Unlocks.allowed(data(p).level,"story")).map(ServerPlayerEntity::getUuidAsString).toList();}
     private void syncStory(Player d){
         var a=d.profile;int s=state.story.step;
         while(a.claimed<s){
