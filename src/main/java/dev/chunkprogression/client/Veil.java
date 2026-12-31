@@ -22,7 +22,7 @@ final class Veil {
             BlockPos wall=pos.offset(dir,4);
             if(!ProgressionClient.hidden(wall))continue;
             long now=System.currentTimeMillis();
-            if(now-lastHum>4900){lastHum=now;sound("veil",.26f);}
+            if(now-lastHum>18000){lastHum=now;sound("veil",.14f);}
             int distance=1;
             while(distance<4&&!ProgressionClient.hidden(pos.offset(dir,distance)))distance++;
             var r=c.world.random;
@@ -49,10 +49,24 @@ final class Veil {
                 float y0=(float)(Math.floor(eye.y/4)*4-eye.y);
                 for(int i=-12;i<=12;i++){
                     float y=y0+4*i;
-                    int a=(int)(130+30*Math.sin(y*.3+time));
-                    plane(v,m,sx,sz,dz*16,-dx*16,y,y+4,30,15,67,a);
+                    int a=(int)(94+25*Math.sin(y*.3+time));
+                    plane(v,m,sx,sz,dz*16,-dx*16,y,y+4,27,16,57,a);
                     float pulse=y+(float)((time*.45)%4);
                     plane(v,m,sx,sz,dz*16,-dx*16,pulse,pulse+.036f,163,135,255,120);
+                }
+                // Animated filaments and drifting glints close to the viewer.
+                for(int j=0;j<32;j++){
+                    float u=j*.5f;
+                    double phase=(dx==0?center.getX()+dz*u:center.getZ()-dx*u)*.33;
+                    float wave=(float)(.24*Math.sin(phase+time)+.10*Math.cos(phase*3-time*.6));
+                    float x0=sx+dz*u,z0=sz-dx*u;
+                    for(int h=-2;h<=2;h++){
+                        float top=y0+4*h+wave+1.85f;
+                        plane(v,m,x0,z0,dz*.50f,-dx*.50f,top-.35f,top+.35f,118,49,220,19);
+                        plane(v,m,x0,z0,dz*.50f,-dx*.50f,top,top+.025f,160,104,255,78);
+                    }
+                    float sparkle=(float)((time*.44+j*17.7)%19)-9;
+                    plane(v,m,x0,z0,dz*.04f,-dx*.04f,sparkle,sparkle+.055f,177,233,255,180);
                 }
                 for(int i=0;i<16;i+=4)plane(v,m,sx+dz*i,sz-dx*i,dz*.022f,-dx*.022f,-44,44,133,95,245,80);
             }

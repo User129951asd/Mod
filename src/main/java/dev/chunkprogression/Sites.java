@@ -13,18 +13,38 @@ public final class Sites {
     static final String RIFT="chunkprogression:echo";
     static final int[] tiers={1,0,1,1,2,2,0,1,2,3,1,0,1,2,0,1,2,3,3,4};
     // Fixed expedition trail relative to spawn. The story terminals never repeat.
-    static final int[][] route={{2,1},{1,1},{4,1},{3,1},{1,0},{4,2},{2,0},{-2,1},{-1,-2},{-2,2},{4,3},{3,3},{-2,-1},{0,3},{2,3},{-3,-3},{2,-2},{-3,2},{-3,1},{-3,0}};
+    static final int[][] oldRoute={{2,1},{1,1},{4,1},{3,1},{1,0},{4,2},{2,0},{-2,1},{-1,-2},{-2,2},{4,3},{3,3},{-2,-1},{0,3},{2,3},{-3,-3},{2,-2},{-3,2},{-3,1},{-3,0}};
+    static final int[][] route={{7,4},{5,1},{13,6},{10,2},{1,0},{14,10},{3,3},{-11,-8},{-16,-1},{-5,17},{10,12},{6,15},{-7,-11},{-1,14},{2,11},{0,-16},{10,-12},{-10,14},{-13,9},{-17,5}};
+    static List<String> footprint(Region r,int x,int z){
+        if(!r.compactLayout)for(int t:new int[]{0,2,3,9,10,13,17,19}){
+            int a=(r.anchorX>>4)+route[t][0],b=(r.anchorZ>>4)+route[t][1];
+            boolean square=t==9||t==19;
+            if(x>=a&&x<=a+1&&z>=b&&z<=b+(square?1:0))
+                return square?List.of(key(a,b),key(a+1,b),key(a,b+1),key(a+1,b+1)):List.of(key(a,b),key(a+1,b));
+        }
+        return List.of(key(x,z));
+    }
+    static List<String> group(ServerWorld w,Region r,int x,int z){
+        return Progression.id(w).equals("minecraft:overworld")?footprint(r,x,z):List.of(key(x,z));
+    }
+    static int planned(Region r,int x,int z){
+        int[][] layout=r.compactLayout?oldRoute:route;
+        for(int i=0;i<layout.length;i++)if(x==(r.anchorX>>4)+layout[i][0]&&z==(r.anchorZ>>4)+layout[i][1])return i;
+        return -1;
+    }
     static int plan(ServerWorld w,Region r,int x,int z){
         String d=Progression.id(w);
         if(!d.equals("minecraft:overworld")&&!d.equals(RIFT))return -1;
         int dx=x-(r.anchorX>>4),dz=z-(r.anchorZ>>4);
         if(dx==0&&dz==0)return -1;
         if(!d.equals(RIFT)){
-            for(int i=0;i<route.length;i++)if(dx==route[i][0]&&dz==route[i][1])return i;
+            int[] first=coords(footprint(r,x,z).getFirst());
+            int t=planned(r,first[0],first[1]);if(t>=0)return t;
+            if(!r.compactLayout&&Math.max(Math.abs(dx),Math.abs(dz))<=18)return -1;
             if(Math.abs(dx)<=4&&Math.abs(dz)<=4)return -1;
         }
         Random rand=new Random(w.getSeed()^(x*341873128712L+z*132897987541L));
-        return rand.nextInt(d.equals(RIFT)?4:18)==0?new int[]{6,1,14,7,12,2,0,15,8,16}[rand.nextInt(10)]:-1;
+        return rand.nextInt(d.equals(RIFT)?40:180)==0?new int[]{6,1,14,7,12,2,0,15,8,16}[rand.nextInt(10)]:-1;
     }
     record Probe(ServerWorld w,Region r,int x,int z){}
     final Deque<Probe> queue=new ArrayDeque<>();
@@ -63,6 +83,40 @@ public final class Sites {
         return result;
     }
     static void set(ServerWorld w,BlockPos p,Block b){w.setBlockState(p,b.getDefaultState(),2);}
+    // Build each wing only in its reserved cell, with a shared floor across seams.
+    static void wing(ServerWorld w,BlockPos o,int type,int col,int row,boolean square){
+        Block wall=Relics.blocks.get(type), lamp=Relics.blocks.get(type==9?5:20);
+        for(int x=-8;x<8;x++)for(int z=-8;z<8;z++){
+            BlockPos p=o.add(x,0,z);
+            boolean path=Math.abs(z)<=1||square&&Math.abs(x)<=1;
+            boolean inside=Math.abs(x)<=5&&Math.abs(z)<=5;
+            if(!path&&!inside)continue;
+            for(int y=0;y<6;y++)set(w,p.up(y),Blocks.AIR);
+            set(w,p.down(),path?Blocks.POLISHED_DEEPSLATE:wall);
+            if(Math.abs(x)==5&&Math.abs(z)==5){
+                for(int y=-2;y>=-16&&w.getBlockState(p.up(y)).isReplaceable();y--)set(w,p.up(y),Blocks.DEEPSLATE_BRICKS);
+                for(int y=0;y<6;y++)set(w,p.up(y),y==4?lamp:wall);
+            }
+            if(!inside||col+row==0)continue;
+            if(!path&&(Math.abs(x)==5||Math.abs(z)==5))
+                for(int y=0;y<4;y++)set(w,p.up(y),y==2?Blocks.CYAN_STAINED_GLASS:wall);
+            if(type!=3&&type!=17)set(w,p.up(5),path?Blocks.GLASS:wall);
+        }
+        if(col+row==0)return;
+        for(int a:new int[]{-3,3})for(int b:new int[]{-3,3}){
+            BlockPos p=o.add(a,0,b);
+            switch(type){
+                case 0->{set(w,p,Blocks.QUARTZ_BLOCK);set(w,p.up(),Blocks.BREWING_STAND);set(w,p.up(3),Blocks.SEA_LANTERN);}
+                case 2->{set(w,p,Blocks.SMOKER);set(w,p.up(),Blocks.BLAST_FURNACE);set(w,p.up(2),Blocks.IRON_BARS);}
+                case 3->{for(int h=0;h<9;h++)set(w,p.up(h),h%3==0?lamp:Blocks.CUT_COPPER);for(int j=-2;j<=2;j++)set(w,p.add(j,8+Math.abs(j),0),Blocks.LIGHT_BLUE_STAINED_GLASS);}
+                case 10->{for(int h=0;h<4;h++)for(int j=-1;j<=1;j++)set(w,p.add(j,h,0),Blocks.BOOKSHELF);set(w,p.add(0,0,b>0?-1:1),Blocks.LECTERN);}
+                case 13->{set(w,p,Blocks.SOUL_SAND);for(int h=1;h<=3;h++)set(w,p.up(h),Blocks.LIME_STAINED_GLASS);set(w,p.up(4),Blocks.SEA_LANTERN);}
+                case 17->{set(w,p,Blocks.POLISHED_BLACKSTONE);set(w,p.up(),Blocks.GOLD_BLOCK);set(w,p.up(2),Blocks.AMETHYST_CLUSTER);}
+                default->{for(int h=0;h<5;h++)set(w,p.up(h),h==2?lamp:row==0?Blocks.IRON_BLOCK:col==0?Blocks.CRYING_OBSIDIAN:Blocks.CUT_COPPER);}
+            }
+        }
+        set(w,o.up(3),lamp);
+    }
     static void build(ServerWorld w,Region r,int x,int z){
         int t=plan(w,r,x,z);String k=key(x,z);
         if(RIFT.equals(Progression.id(w))&&unstable(x,z)){
@@ -78,6 +132,14 @@ public final class Sites {
         if(t<0||r.sites.containsKey(k))return;
         int bx=x*16+8,bz=z*16+8;
         int y=Math.max(w.getBottomY()+6,Math.min(w.getTopY()-17,w.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES,bx,bz)));
+        List<String> group=group(w,r,x,z);
+        if(group.size()>1){
+            int[] first=coords(group.getFirst());
+            for(String cell:group)if(r.heights.containsKey(cell)){y=r.heights.get(cell);break;}
+            BlockPos center=new BlockPos(bx,y,bz);
+            wing(w,center,t,x-first[0],z-first[1],group.size()==4);
+            if(!group.getFirst().equals(k)){r.sites.put(k,t);r.heights.put(k,y);return;}
+        }
         BlockPos o=new BlockPos(bx,y,bz);
         Block shell=Relics.blocks.get(t),light=Relics.blocks.get(5*(t%6));
         int a=3+t%3,b=3+t%2;
@@ -111,6 +173,10 @@ public final class Sites {
             case 13->{for(int i=-2;i<=2;i++)for(int h=0;h<4;h++)set(w,o.add(i,h,1),Blocks.IRON_BARS);}
             case 15->{for(int i=-2;i<=2;i++)set(w,o.add(i,3,0),Blocks.OAK_STAIRS);set(w,o,Blocks.SMOKER);}
             case 16->{for(int h=0;h<5;h++)for(var dir:net.minecraft.util.math.Direction.Type.HORIZONTAL)set(w,o.offset(dir).up(h),Blocks.CYAN_STAINED_GLASS);}
+        }
+        if(group.size()>1)for(int h=0;h<3;h++)for(int j=-1;j<=1;j++){
+            set(w,o.add(a,h,j),Blocks.AIR);
+            if(group.size()==4)set(w,o.add(j,h,b),Blocks.AIR);
         }
         BlockPos chest=o.add(-2,0,-2);set(w,chest,Blocks.CHEST);
         if(w.getBlockEntity(chest) instanceof ChestBlockEntity box){

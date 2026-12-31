@@ -16,7 +16,16 @@ public abstract class ItemBoundaryMixin {
     @ModifyVariable(method="move",at=@At("HEAD"),argsOnly=true,ordinal=0)
     private Vec3d progression$bounceDroppedItem(Vec3d movement){
         Entity entity=(Entity)(Object)this;
-        if(!(entity instanceof ItemEntity)||!(entity.getWorld() instanceof ServerWorld world)||ChunkProgression.engine==null)return movement;
+        if(!(entity.getWorld() instanceof ServerWorld world)||ChunkProgression.engine==null)return movement;
+        if(entity instanceof net.minecraft.server.network.ServerPlayerEntity){
+            Boundary.Motion wall=ChunkProgression.engine.clipPlayer(world,entity.getX(),entity.getZ(),movement.x,movement.z);
+            if(wall.hitX()||wall.hitZ()){
+                Vec3d v=entity.getVelocity();entity.setVelocity(wall.hitX()?0:v.x,v.y,wall.hitZ()?0:v.z);
+                return new Vec3d(wall.dx(),movement.y,wall.dz());
+            }
+            return movement;
+        }
+        if(!(entity instanceof ItemEntity))return movement;
         Boundary.Motion m=ChunkProgression.engine.bounceItem(world,entity.getX(),entity.getZ(),movement.x,movement.z);
         if(!m.hitX()&&!m.hitZ())return movement;
         Vec3d v=entity.getVelocity();

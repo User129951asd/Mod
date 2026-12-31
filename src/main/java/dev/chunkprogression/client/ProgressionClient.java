@@ -36,13 +36,15 @@ public final class ProgressionClient implements ClientModInitializer {
     private static volatile String renderDimension="";
     private static KeyBinding key;
     private static final Deque<Net.Message> queue=new ArrayDeque<>();
-    private static Net.Message toast,level,roll;
-    private static long toastAt,levelAt,rollAt,rollRequestedAt,snapshotAt;
+    private record Popup(Net.Message message,long start){}
+    private static final List<Popup> popups=new ArrayList<>();
+    private static Net.Message level,roll;
+    private static long levelAt,rollAt,rollRequestedAt,snapshotAt;
     private static boolean rollPlayed;
     private static int lastTickCard=-1;
     private static long lastTickSound;
-    public static final long ROLL_DURATION=4800;
-    public static final int ROLL_TARGET=47;
+    public static final long ROLL_DURATION=Net.ROLL_MS;
+    public static final int ROLL_TARGET=35;
     public record RollCard(String item,int rarity){}
     private static List<RollCard> rollStrip=List.of();
     public static final int[] RARITY={0xffa1a8c6,0xff59aaff,0xffb271ff,0xffffce6b};
@@ -51,7 +53,7 @@ public final class ProgressionClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(Veil::draw);
         key=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chunkprogression.menu",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_G,"category.chunkprogression"));
         ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
-            view=null;opened=Map.of();renderDimension="";queue.clear();toast=level=roll=null;rollStrip=List.of();rollRequestedAt=0;
+            view=null;opened=Map.of();renderDimension="";queue.clear();popups.clear();level=roll=null;rollStrip=List.of();rollRequestedAt=0;
             ProgressionScreen.resetSession();
         });
         ClientPlayNetworking.registerGlobalReceiver(Net.Snapshot.ID,(payload,context)->context.client().execute(()->{
@@ -80,14 +82,19 @@ public final class ProgressionClient implements ClientModInitializer {
                 else if(client.currentScreen==null){request(new Net.Request("sync"));client.setScreen(new ProgressionScreen(false));}
             }
             long now=System.currentTimeMillis();
-            if((toast==null||now-toastAt>3000)&&!queue.isEmpty()){toast=queue.removeFirst();toastAt=now;click();}
-            if(roll!=null&&!rollPlayed&&now-rollAt>=ROLL_DURATION){rollPlayed=true;chime(1.1f+.16f*roll.rarity(),.32f);}
+            popups.removeIf(t->now-t.start()>3400);
+            if(popups.size()<3&&!queue.isEmpty()){
+                while(popups.size()<3&&!queue.isEmpty())popups.add(new Popup(queue.removeFirst(),now));
+                click();
+            }
+            if(roll!=null&&!rollPlayed&&now-rollAt>=ROLL_DURATION){rollPlayed=true;if(ClientPlayNetworking.canSend(Net.Action.ID))ClientPlayNetworking.send(new Net.Action("finish_roll"));chime(1.1f+.16f*roll.rarity(),.32f);}
         });
         HudRenderCallback.EVENT.register((context,tickCounter)->{
             if(!(MinecraftClient.getInstance().currentScreen instanceof ProgressionScreen))drawHud(context);
         });
     }
     public static boolean isMenuKey(int keyCode,int scanCode){return key!=null&&key.matchesKey(keyCode,scanCode);}
+    public static boolean accessible(int x,int z){LongSet cells=opened.get(renderDimension);return cells==null||cells.contains(ChunkPos.toLong(x,z));}
     public static boolean hidden(BlockPos p){
         LongSet chunks=opened.get(renderDimension);
         return chunks!=null&&!chunks.contains(ChunkPos.toLong(p));
@@ -103,7 +110,7 @@ public final class ProgressionClient implements ClientModInitializer {
         if(m==null)return;
         long now=System.currentTimeMillis();MinecraftClient c=MinecraftClient.getInstance();
         switch(m.type()){
-            case "anomaly" -> {Veil.glitch=now;Veil.sound("static",.34f);queue.addLast(m);}
+            case "anomaly" -> {if(now-Veil.glitch>120000){Veil.glitch=now;Veil.sound("static",.14f);queue.addLast(m);}}
             case "admin" -> c.setScreen(new ProgressionScreen(true));
             case "level" -> {level=m;levelAt=now;chime(.85f+.16f*m.rarity(),.42f);}
             case "roll" -> {
@@ -131,7 +138,7 @@ public final class ProgressionClient implements ClientModInitializer {
     }
     public static double rollPosition(){
         double t=Math.max(0,Math.min(1,rollElapsed()/(double)ROLL_DURATION));
-        return 4+(ROLL_TARGET-4)*(1-Math.pow(1-t,3.25));
+        return 4+(ROLL_TARGET-4)*(1-Math.pow(1-t,2.05));
     }
     public static void rouletteSound(double position){
         int card=(int)Math.floor(position+.5);long now=System.currentTimeMillis();
@@ -172,6 +179,14 @@ public final class ProgressionClient implements ClientModInitializer {
     public static String label(Data.Quest q){
         if(q==null)return "";
         return switch(q.kind){
+            case "biomes" -> "Посетить разные биомы: "+q.amount;
+            case "height" -> "Подняться до Y = "+q.target+" или выше";
+            case "below" -> "Спуститься ниже Y = "+q.target;
+            case "swim" -> "Проплыть "+q.amount+" блоков";
+            case "climb" -> "Подняться по лестнице на "+q.amount+" блоков";
+            case "sneakwalk" -> "Пройти крадучись "+q.amount+" блоков";
+            case "excavate" -> "Добыть "+q.amount+" блоков, не поставленных игроками";
+            case "hunt" -> "Победить мобов ×"+q.amount;
             case "walk" -> "Пройти "+q.amount+" блоков";
             case "sprint" -> "Пробежать "+q.amount+" блоков";
             case "jump" -> "Прыгнуть "+q.amount+" раз";
@@ -214,7 +229,7 @@ public final class ProgressionClient implements ClientModInitializer {
         MinecraftClient c=MinecraftClient.getInstance();if(c.player==null)return;
         int width=ctx.getScaledWindowWidth(),height=ctx.getScaledWindowHeight();long now=System.currentTimeMillis();
         int pinnedBottom=8;
-        if(now-Veil.glitch<650){for(int i=0;i<7;i++){int y=(int)((i*87+now/8)%height);ctx.fill(0,y,width,y+2,0x408175dc);}}
+        if(now-Veil.glitch<250){for(int i=0;i<3;i++){int y=(int)((i*87+now/8)%height);ctx.fill(0,y,width,y+2,0x228175dc);}}
         Net.View v=view;
         if(c.currentScreen==null&&v!=null){
             int pw=Math.max(100,Math.min(205,width/2-10)),px=width-pw-8;
@@ -223,11 +238,12 @@ public final class ProgressionClient implements ClientModInitializer {
             pinnedBottom=pinnedGroup(ctx,c,"ЕЖЕДНЕВНЫЕ",daily,px,pinnedBottom,pw,0xffa992ff);
             if(v.pinMain&&v.active!=null&&!v.active.complete)pinnedBottom=pinnedGroup(ctx,c,"ГЛАВНОЕ",List.of(v.active),px,pinnedBottom,pw,0xfff0bb6d);
         }
-        if(toast!=null&&now-toastAt<3000){
+        for(int slot=0;slot<popups.size();slot++){
+            Net.Message toast=popups.get(slot).message();long toastAt=popups.get(slot).start();
             long time=now-toastAt;int panel=Math.min(226,width-10);
-            float enter=Math.min(1f,time/220f),exit=Math.min(1f,(3000-time)/250f);float show=Math.min(enter,exit);
-            boolean left=pinnedBottom+42>height-5;
-            int x=left?8-(int)((1-show)*panel):width-panel-8+(int)((1-show)*panel),y=left?8:pinnedBottom;
+            float enter=Math.min(1f,time/220f),exit=Math.min(1f,(3400-time)/250f);float show=Math.min(enter,exit);
+            boolean left=pinnedBottom+46*popups.size()>height-5;
+            int x=left?8-(int)((1-show)*panel):width-panel-8+(int)((1-show)*panel),y=(left?8:pinnedBottom)+slot*46;
             int color=toast.type().equals("main")?0xfff0bb6d:toast.type().equals("error")?0xffff808f:0xffb39bff;
             ctx.fill(x,y,x+panel,y+42,0xf0161126);ctx.fill(x,y,x+3,y+42,color);
             boolean item=toast.item()!=null&&!toast.item().isEmpty();

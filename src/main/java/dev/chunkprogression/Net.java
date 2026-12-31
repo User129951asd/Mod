@@ -23,6 +23,7 @@ public final class Net {
         public static final PacketCodec<RegistryByteBuf,Notice> CODEC=PacketCodec.tuple(PacketCodecs.string(4096),Notice::json,Notice::new);
         @Override public Id<? extends CustomPayload> getId(){return ID;}
     }
+    public static final int ROLL_MS=8500;
     public static final class Request {
         public String type="", dimension="", item="";
         public int x,z,index,amount;
@@ -39,7 +40,7 @@ public final class Net {
         public int[] rarityWeights={780,180,35,5},blockPools={0,0,0,0},itemPools={0,0,0,0};
         public Map<String,Data.RollRecord> rollHistory=Map.of();
         public boolean admin;
-        public int pending;public boolean legacy;public Campaign.Profile profile; public int step,ending,progress,online,votes[],route[];public boolean voted;
+        public Map<String,List<String>> footprints=new HashMap<>();public String bearing="";public int pending;public boolean legacy;public Campaign.Profile profile; public int step,ending,progress,online,votes[],route[];public boolean voted;
         public Map<String,Integer> markers,sites; public int increment,cap;public Set<Integer> archive,discovered;
         public Data.Quest active;
         public List<Data.Quest> daily=List.of();

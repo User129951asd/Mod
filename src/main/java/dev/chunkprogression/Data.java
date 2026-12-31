@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Persistent server state; serialized without Minecraft runtime objects. */
 public final class Data {
-    public int version = 2;
+    public int version = 4;
     public boolean legacy;
     public Campaign story=new Campaign();
     public long day = Long.MIN_VALUE;
@@ -50,6 +50,7 @@ public final class Data {
 
     public static final class Player {
         public Campaign.Profile profile=new Campaign.Profile();
+        public String prize="";public int prizeTier,prizeCount;public long releaseAt;public boolean prizeBlock;
         public int level=1, xp=0, rolls=1, main=0;
         public long coins=0, sneakCount=0;
         public int pinnedDailies=0;
@@ -113,6 +114,7 @@ public final class Data {
         version=2;return true;
     }
     public static final class Quest {
+        public Set<String> seen=new HashSet<>();
         public String kind="", target="", dimension="";
         public int amount, progress, xp, coins;
         public long base=-1;
@@ -124,10 +126,11 @@ public final class Data {
         public void add(long count) { if (!complete && count>0) progress=(int)Math.min(amount,progress+count); }
     }
 
-    public static final class Region {
+    public static final class Region implements Boundary.Grid {
         public Map<String, NaturalChunk> open = new LinkedHashMap<>();
         public Map<String, Long> totals = new HashMap<>();
         public Map<String, Funding> funds = new HashMap<>();
+        public boolean compactLayout;
         public List<String> pending=new ArrayList<>();
         public String buyer="";
         public int reservedTokens;
