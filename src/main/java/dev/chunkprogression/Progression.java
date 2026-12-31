@@ -57,6 +57,10 @@ public final class Progression {
                 Path backup=savePath.resolveSibling("state-pre-0.2.0.json");
                 if(!java.nio.file.Files.exists(backup))java.nio.file.Files.copy(savePath,backup);
             }
+            if(state.version<7&&java.nio.file.Files.exists(savePath)){
+                Path backup=savePath.resolveSibling("state-pre-0.7.0.json");
+                if(!java.nio.file.Files.exists(backup))java.nio.file.Files.copy(savePath,backup);
+            }
             boolean configChanged=config.migrateBalance();
             if(!existed||configChanged)Store.write(configPath,config);
             if(state.migrate(config,previousBaseXp,previousXpIncrement))dirty=true;

@@ -5,12 +5,64 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.util.Identifier;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.NativeImageBackedTexture;
+import java.util.*;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 /** Original theme for vanilla screens. Existing hitboxes, slot layouts and icons are retained. */
 public final class VanillaUi {
     private static final Identifier SKY=Identifier.of("chunkprogression","textures/gui/nebula.png");
+    private static final Map<String,Identifier> TEXTURES=new HashMap<>();
     private VanillaUi(){}
+    public static void clearTextures(){
+        MinecraftClient client=MinecraftClient.getInstance();
+        for(Identifier texture:TEXTURES.values())if(texture.getPath().startsWith("dynamic/cp_skin"))client.getTextureManager().destroyTexture(texture);
+        TEXTURES.clear();
+    }
+    /** Recolour the currently installed resource at runtime; no vanilla textures are distributed. */
+    public static Identifier skin(Identifier original){
+        var theme=theme();
+        String path=original.getPath();
+        if(theme==null||!original.getNamespace().equals("minecraft")||!path.startsWith("textures/gui/container/"))return original;
+        String key=theme.name()+"|"+original;
+        Identifier cached=TEXTURES.get(key);if(cached!=null)return cached;
+        MinecraftClient client=MinecraftClient.getInstance();
+        NativeImage image=null;
+        try{
+            var resource=client.getResourceManager().getResource(original);
+            if(resource.isEmpty()){TEXTURES.put(key,original);return original;}
+            try(var input=resource.get().getInputStream()){image=NativeImage.read(input);}
+            // All coordinates, alpha, borders and slots remain as in the user's resource pack.
+            for(int y=0;y<image.getHeight();y++)for(int x=0;x<image.getWidth();x++){
+                int pixel=image.getColor(x,y),alpha=pixel>>>24;
+                if(alpha==0)continue;
+                int red=pixel&255,green=(pixel>>8)&255,blue=(pixel>>16)&255;
+                int high=Math.max(red,Math.max(green,blue)),low=Math.min(red,Math.min(green,blue));
+                if(high-low>38)continue; // Keep coloured recipe, status and progress artwork.
+                int grey=(red+green+blue)/3;
+                int tint=grey<85?ClientStyle.mix(0xff080912,theme.edge(),grey/85.0*.50)
+                    :grey<150?ClientStyle.mix(theme.edge(),theme.shade(),(grey-85)/65.0)
+                    :grey<205?ClientStyle.mix(theme.shade(),theme.card(),(grey-150)/55.0)
+                    :ClientStyle.mix(theme.card(),theme.accent(),(grey-205)/50.0*.68);
+                int abgr=(alpha<<24)|((tint&255)<<16)|(tint&0xff00)|((tint>>16)&255);
+                image.setColor(x,y,abgr);
+            }
+            Identifier result=client.getTextureManager().registerDynamicTexture("cp_skin",new NativeImageBackedTexture(image));
+            image=null;TEXTURES.put(key,result);return result;
+        }catch(Exception ex){
+            if(image!=null)image.close();
+            dev.chunkprogression.ChunkProgression.LOG.warn("Could not theme container "+original,ex);
+            TEXTURES.put(key,original);return original;
+        }
+    }
+    public static int labelColor(int color){
+        if(!(MinecraftClient.getInstance().currentScreen instanceof HandledScreen<?>)||ClientStyle.containerTheme()==null)return color;
+        int rgb=color&0xffffff;
+        // Vanilla container labels are dark grey. With a dark themed surface they need light contrast.
+        if(rgb==0x404040||rgb==0x000000||rgb==0x3f3f3f)return (color&0xff000000)|0xe9e5f7;
+        return color;
+    }
     public static ClientStyle.Theme theme(){
         Screen s=MinecraftClient.getInstance().currentScreen;
         if(s==null||s instanceof ProgressionScreen)return null;

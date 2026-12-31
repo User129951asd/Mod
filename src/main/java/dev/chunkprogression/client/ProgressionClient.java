@@ -51,6 +51,11 @@ public final class ProgressionClient implements ClientModInitializer {
     public static final String[] RARITY_NAMES={"Обычная","Редкая","Эпическая","Легендарная"};
     @Override public void onInitializeClient(){
         ClientStyle.load();
+        net.fabricmc.fabric.api.resource.ResourceManagerHelper.get(net.minecraft.resource.ResourceType.CLIENT_RESOURCES)
+            .registerReloadListener(new net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener(){
+                @Override public Identifier getFabricId(){return Identifier.of("chunkprogression","clear_gui_skins");}
+                @Override public void reload(net.minecraft.resource.ResourceManager manager){MinecraftClient.getInstance().execute(VanillaUi::clearTextures);}
+            });
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(Veil::draw);
         key=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chunkprogression.menu",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_G,"category.chunkprogression"));
         ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{

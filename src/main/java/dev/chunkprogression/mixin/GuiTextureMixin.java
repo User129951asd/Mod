@@ -12,6 +12,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(DrawContext.class)
 abstract class GuiTextureMixin {
     @Unique private float[] cp$old;
+    @ModifyVariable(method={"drawTexturedQuad(Lnet/minecraft/util/Identifier;IIIIIFFFF)V","drawTexturedQuad(Lnet/minecraft/util/Identifier;IIIIIFFFFFFFF)V"},at=@At("HEAD"),argsOnly=true,ordinal=0)
+    private Identifier progression$skin(Identifier original){return VanillaUi.skin(original);}
+    @ModifyVariable(method={"drawText(Lnet/minecraft/client/font/TextRenderer;Ljava/lang/String;IIIZ)I","drawText(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/text/Text;IIIZ)I","drawText(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/text/OrderedText;IIIZ)I"},at=@At("HEAD"),argsOnly=true,ordinal=2)
+    private int progression$label(int color){return VanillaUi.labelColor(color);}
+
     @Inject(method="drawTexturedQuad(Lnet/minecraft/util/Identifier;IIIIIFFFF)V",at=@At("HEAD"))
     private void progression$tint(Identifier texture,int x1,int x2,int y1,int y2,int z,float u1,float u2,float v1,float v2,CallbackInfo ci){
         var theme=VanillaUi.theme();

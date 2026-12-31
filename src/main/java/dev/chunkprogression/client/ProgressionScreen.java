@@ -509,7 +509,7 @@ public final class ProgressionScreen extends Screen {
             TextFieldWidget f=new TextFieldWidget(textRenderer,fx,y,fw,23,Text.literal(label));
             f.setMaxLength(7);f.setTextPredicate(value->value.matches("[0-9]{0,7}"));f.setText(Integer.toString(initial));return f;
         });
-        field.setX(fx);field.setY(y);field.setWidth(fw);field.render(c,mx,my,0);
+        field.setX(fx);field.setY(y);field.setWidth(fw);field.render(c,mx,my,0);VanillaUi.border(c,fx,y,fw,23,theme,field.isFocused());
         int value;try{value=Integer.parseInt(field.getText());}catch(NumberFormatException ex){value=0;}
         final int n=value;
         button(c,key+"submit",action.equals("admin_main_at")?"Выполнить":action.equals("admin_chunks")?"Открыть":"Выдать",x+w-98,y,98,23,mx,my,n>0&&n<=max,false,()->action(action,action.equals("admin_main_at")?n:0,n));
