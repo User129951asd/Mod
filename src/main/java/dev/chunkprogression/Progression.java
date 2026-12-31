@@ -36,7 +36,7 @@ public final class Progression {
     private int opening;
     private final Map<UUID,Long> impactTimes=new HashMap<>();
     private final Map<UUID,Net.Survey> surveyResults=new HashMap<>();
-    private final Map<UUID,Long> surveyTicks=new HashMap<>();
+    private final Map<UUID,Long> surveyTicks=new HashMap<>(),surveyReadTicks=new HashMap<>();
     private final Map<UUID,Long> requestTicks=new HashMap<>();
     private List<List<Item>> blockRewardPools,itemRewardPools,modBlockPools,modItemPools;
     private final Random random=new Random();
@@ -248,7 +248,7 @@ public final class Progression {
         }
         advancements(p,d);
     }
-    public void leave(ServerPlayerEntity p){catches.remove(p.getUuid());last.remove(p.getUuid());impactTimes.remove(p.getUuid());requestTicks.remove(p.getUuid());surveyResults.remove(p.getUuid());surveyTicks.remove(p.getUuid());save();}
+    public void leave(ServerPlayerEntity p){catches.remove(p.getUuid());last.remove(p.getUuid());impactTimes.remove(p.getUuid());requestTicks.remove(p.getUuid());surveyResults.remove(p.getUuid());surveyTicks.remove(p.getUuid());surveyReadTicks.remove(p.getUuid());save();}
     private void boundary(ServerPlayerEntity p){
         ServerWorld w=p.getServerWorld();Region r=region(w);
         if(!r.initialized)initialize(w,p.getBlockPos(),w==server.getOverworld());
@@ -706,8 +706,11 @@ public final class Progression {
         int range=8+(a.has(1)?1:0)+(a.has(5)?1:0)+(a.has(8)?2:0);
         if(!Sites.near(r,req.x,req.z,range))return;
         long cooldown=req.amount>0?100:10;
-        if(tick-surveyTicks.getOrDefault(p.getUuid(),-1000L)<cooldown)return;
-        surveyTicks.put(p.getUuid(),tick);
+        Map<UUID,Long> timings=req.amount>0?surveyReadTicks:surveyTicks;
+        if(tick-timings.getOrDefault(p.getUuid(),-1000L)<cooldown)return;
+        Net.Survey old=surveyResults.get(p.getUuid());
+        if(req.amount==0&&old!=null&&old.exact()&&old.dimension().equals(id(w))&&old.cell().equals(key(req.x,req.z)))return;
+        timings.put(p.getUuid(),tick);
         var cm=w.getChunkManager();var gen=cm.getChunkGenerator();var noise=cm.getNoiseConfig();
         int bx=req.x*16+8,bz=req.z*16+8;
         int height=a.has(1)?gen.getHeight(bx,bz,Heightmap.Type.WORLD_SURFACE_WG,w,noise):w.getSeaLevel();

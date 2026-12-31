@@ -533,7 +533,7 @@ public final class ProgressionScreen extends Screen {
             String caption=biome==null?"Нажмите на чанк для разведки":biomeName(biome);
             if(report!=null&&report.cell().equals(k)&&report.height()!=Integer.MIN_VALUE)caption+=" · Y "+report.height();
             String structure=v.markerNames.get(k);
-            if(structure!=null)caption+=" · "+structure;
+            if(structure!=null)caption+=" · "+structure.replace("minecraft:","").replace('_',' ');
             text(c,caption,mapX+6,sy+4,TEXT,mapW-12);
             if(v.profile.has(5)){
                 boolean ready=report!=null&&report.cell().equals(k)&&report.exact();
@@ -572,7 +572,8 @@ public final class ProgressionScreen extends Screen {
         button(c,"fundPartial","Внести",mapX+mapW-61,y+28,54,24,mx,my,sliderMax>0,false,()->fund(v,false,m.amount));
     }
     private String biomeName(String id){
-        int colon=id.indexOf(':');String key="biome."+id.substring(0,colon)+"."+id.substring(colon+1);
+        if(id==null||id.isEmpty())return "Неизвестный биом";
+        int colon=id.indexOf(':');if(colon<0||colon==id.length()-1)return id;String key="biome."+id.substring(0,colon)+"."+id.substring(colon+1);
         return Text.translatable(key).getString();
     }
     private void requestSurvey(Net.View v,String k,boolean resources){
