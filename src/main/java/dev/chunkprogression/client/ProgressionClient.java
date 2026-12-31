@@ -50,6 +50,7 @@ public final class ProgressionClient implements ClientModInitializer {
     public static final int[] RARITY={0xffa1a8c6,0xff59aaff,0xffb271ff,0xffffce6b};
     public static final String[] RARITY_NAMES={"Обычная","Редкая","Эпическая","Легендарная"};
     @Override public void onInitializeClient(){
+        ClientStyle.load();
         net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(Veil::draw);
         key=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chunkprogression.menu",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_G,"category.chunkprogression"));
         ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
@@ -63,6 +64,13 @@ public final class ProgressionClient implements ClientModInitializer {
                     LongOpenHashSet set=new LongOpenHashSet(list.size());for(String coord:list){int[] c=Data.coords(coord);set.add(ChunkPos.toLong(c[0],c[1]));}copy.put(k,LongSets.unmodifiable(set));
                 });
                 Map<String,LongSet> immutable=Map.copyOf(copy);boolean changed=!opened.equals(immutable);
+                if(view!=null){
+                    int old=view.level;
+                    for(int threshold:new int[]{5,10,15})if(old<threshold&&v.level>=threshold){
+                        String unlocked=threshold==5?"Крутки":threshold==10?"Территория, сюжет и архив":"Навыки";
+                        queue.addLast(new Net.Message("unlock","Открыто: "+unlocked,"",0));
+                    }
+                }
                 view=v;snapshotAt=System.currentTimeMillis();opened=immutable;
                 if(changed&&context.client().world!=null)context.client().worldRenderer.reload();
             }catch(RuntimeException e){dev.chunkprogression.ChunkProgression.LOG.warn("Invalid progression snapshot",e);}
@@ -190,7 +198,8 @@ public final class ProgressionClient implements ClientModInitializer {
             case "swim" -> "Проплыть "+q.amount+" блоков";
             case "climb" -> "Подняться по лестнице на "+q.amount+" блоков";
             case "sneakwalk" -> "Пройти крадучись "+q.amount+" блоков";
-            case "excavate" -> "Добыть "+q.amount+" блоков, не поставленных игроками";
+            case "excavate" -> "Добыть "+q.amount+" природных блоков";
+            case "eat" -> "Съесть: "+itemName(q.target)+" ×"+q.amount;
             case "hunt" -> "Победить мобов ×"+q.amount;
             case "walk" -> "Пройти "+q.amount+" блоков";
             case "sprint" -> "Пробежать "+q.amount+" блоков";
@@ -246,10 +255,10 @@ public final class ProgressionClient implements ClientModInitializer {
         for(int slot=0;slot<popups.size();slot++){
             Net.Message toast=popups.get(slot).message();long toastAt=popups.get(slot).start();
             long time=now-toastAt;int panel=Math.min(226,width-10);
-            float enter=Math.min(1f,time/220f),exit=Math.min(1f,(3400-time)/250f);float show=Math.min(enter,exit);
+            float enter=Math.min(1f,time/220f),exit=Math.min(1f,(3400-time)/250f);float show=ClientStyle.animations()?Math.min(enter,exit):1;
             boolean left=pinnedBottom+46*popups.size()>height-5;
             int x=left?8-(int)((1-show)*panel):width-panel-8+(int)((1-show)*panel),y=(left?8:pinnedBottom)+slot*46;
-            int color=toast.type().equals("main")?0xfff0bb6d:toast.type().equals("error")?0xffff808f:0xffb39bff;
+            int color=toast.type().equals("main")?0xfff0bb6d:toast.type().equals("error")?0xffff808f:ClientStyle.menu().accent();
             ctx.fill(x,y,x+panel,y+42,0xf0161126);ctx.fill(x,y,x+3,y+42,color);
             boolean item=toast.item()!=null&&!toast.item().isEmpty();
             if(item)ctx.drawItem(stack(toast.item()),x+7,y+20);
@@ -264,7 +273,7 @@ public final class ProgressionClient implements ClientModInitializer {
             ctx.drawCenteredTextWithShadow(c.textRenderer,"ПОВЫШЕНИЕ УРОВНЯ",center,y+8,0xffe6dfff);
             ctx.getMatrices().push();ctx.getMatrices().translate(center,y+26,0);ctx.getMatrices().scale(1.35f,1.35f,1);
             ctx.drawCenteredTextWithShadow(c.textRenderer,level.text(),0,0,color);ctx.getMatrices().pop();
-            for(int i=0;i<14+level.rarity()*8;i++){double a=i*2.39996;double radius=22+(time%900)/18.0;int px=center+(int)(Math.cos(a)*radius*1.8),py=y+24+(int)(Math.sin(a)*radius*.4);ctx.fill(px,py,px+2,py+2,color);}
+            for(int i=0;ClientStyle.animations()&&i<14+level.rarity()*8;i++){double a=i*2.39996;double radius=22+(time%900)/18.0;int px=center+(int)(Math.cos(a)*radius*1.8),py=y+24+(int)(Math.sin(a)*radius*.4);ctx.fill(px,py,px+2,py+2,color);}
         }
         if(roll!=null&&!(c.currentScreen instanceof ProgressionScreen)&&now-rollAt>=ROLL_DURATION&&now-rollAt<ROLL_DURATION+3000) {
             int x=width/2-90,y=height/2+25;ctx.fill(x,y,x+180,y+42,0xea171126);

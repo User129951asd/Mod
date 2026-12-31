@@ -1,5 +1,7 @@
 package dev.chunkprogression.mixin;
 import net.minecraft.client.gui.DrawContext;
+import dev.chunkprogression.client.ClientStyle;
+import dev.chunkprogression.client.ProgressionScreen;
 import net.minecraft.client.gui.LogoDrawer;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
@@ -20,10 +22,12 @@ abstract class TitleThemeMixin extends Screen {
         float ratio=Math.max(width/720f,height/420f);
         int w=(int)Math.ceil(720*ratio),h=(int)Math.ceil(420*ratio);
         c.drawTexture(CP_SKY,(width-w)/2,(height-h)/2,w,h,0f,0f,720,420,720,420);
-        c.fillGradient(0,0,width,height,0x28100c22,0xcd080616);
+        var theme=ClientStyle.menu();
+        c.fillGradient(0,0,width,height,theme.top(),theme.bottom());
+        ProgressionScreen.sky(c,width,height,theme.accent(),System.nanoTime());
         int cx=width/2,top=height/4+39,bottom=Math.min(height-17,top+144);
-        c.fillGradient(cx-112,top,cx+112,bottom,0xa51a172f,0xdb121020);
-        c.fill(cx-112,top,cx+112,top+1,0xff8b74c8);
+        c.fillGradient(cx-112,top,cx+112,bottom,theme.panel(),theme.shade());
+        c.fill(cx-112,top,cx+112,top+1,theme.accent());
         ci.cancel();
     }
     @Redirect(method="render",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/LogoDrawer;draw(Lnet/minecraft/client/gui/DrawContext;IF)V"))

@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Persistent server state; serialized without Minecraft runtime objects. */
 public final class Data {
-    public int version = 5;
+    public int version = 6;
     public boolean legacy;
     public Campaign story=new Campaign();
     public long day = Long.MIN_VALUE;
@@ -59,6 +59,7 @@ public final class Data {
         public Map<String,RollRecord> rollHistory=new LinkedHashMap<>();
         public Quest active;
         public List<Quest> daily = new ArrayList<>();
+        public List<String> recentDailies = new ArrayList<>();
         public long day = Long.MIN_VALUE;
         public boolean starterGiven=false;
         public int awardXp(int amount, Config cfg) {

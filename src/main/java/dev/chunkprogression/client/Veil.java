@@ -27,7 +27,8 @@ final class Veil {
         Vec3d eye=ctx.camera().getPos();Matrix4f matrix=ctx.matrixStack().peek().getPositionMatrix();
         BufferBuilder b=null;
         int cx=MathHelper.floor(eye.x)>>4,cz=MathHelper.floor(eye.z)>>4;
-        double time=System.nanoTime()/1e9;
+        double time=ClientStyle.wallMotion()?(System.nanoTime()%120000000000L)/1e9:0;
+        ClientStyle.Wall style=ClientStyle.wall();
         int low=(MathHelper.floor(eye.y)>>2)*4-64;
         int high=low+128;
         for(int x=cx-3;x<=cx+3;x++)for(int z=cz-3;z<=cz+3;z++){
@@ -42,21 +43,34 @@ final class Veil {
                 // own strips, so no coplanar overlays can fight with each other.
                 for(int y=low;y<high;y+=4){
                     float yy=(float)(y-eye.y),height=Math.min(4,high-y);
-                    double wave=(Math.sin(y*.12+time*.45)+1)*.5;
-                    int shade=rgba(22+(int)(12*wave),13,48+(int)(15*wave),161);
-                    int glow=rgba(140,95,229,170),edge=rgba(94,62,165,161);
                     for(int j=0;j<4;j++){
                         float u=j*4f;
-                        tile(b,matrix,sx,sz,dz,-dx,u,u+.055f,yy,yy+height,edge,edge);
-                        float split=Math.min(.055f,height);
-                        tile(b,matrix,sx,sz,dz,-dx,u+.055f,u+4,yy,yy+split,glow,glow);
+                        // All style effects are vertex colours on this one surface;
+                        // there is never a second transparent plane at the same depth.
+                        double phase=(center.getX()*dz-center.getZ()*dx+u)*.12+y*.13;
+                        double wave=.5+.5*Math.sin(phase+time*Math.PI/12);
+                        double waveTop=.5+.5*Math.sin(phase+.52+time*Math.PI/12);
+                        double ripple=.5+.5*Math.sin(phase*.57-time*Math.PI/20);
+                        double brightness=style.style()==2?.20+.65*wave:.12+.30*wave;
+                        int shade=ClientStyle.mix(style.dark(),style.core(),brightness);
+                        int topShade=ClientStyle.mix(style.dark(),style.core(),style.style()==2?.20+.65*waveTop:.12+.30*waveTop);
+                        int glow=ClientStyle.mix(style.edge(),style.glow(),.35+.5*ripple);
+                        int edge=ClientStyle.mix(style.edge(),style.glow(),.10+.20*wave);
+                        float border=style.style()==1?.085f:style.style()==2?.022f:style.style()==3?.04f:.055f;
+                        float split=Math.min(border,height);
+                        tile(b,matrix,sx,sz,dz,-dx,u,u+border,yy,yy+height,edge,edge);
+                        tile(b,matrix,sx,sz,dz,-dx,u+border,u+4,yy,yy+split,glow,glow);
                         if(height>split){
-                            float mid=u+2,half=yy+height*.50f;
-                            int core=rgba(72+(int)(wave*15),42,130,126);
-                            tileCorners(b,matrix,sx,sz,dz,-dx,u+.055f,mid,yy+split,half,shade,shade,core,shade);
-                            tileCorners(b,matrix,sx,sz,dz,-dx,mid,u+4,yy+split,half,shade,shade,shade,core);
-                            tileCorners(b,matrix,sx,sz,dz,-dx,u+.055f,mid,half,yy+height,shade,core,shade,shade);
-                            tileCorners(b,matrix,sx,sz,dz,-dx,mid,u+4,half,yy+height,core,shade,shade,shade);
+                            if(style.style()==3){
+                                tile(b,matrix,sx,sz,dz,-dx,u+border,u+4,yy+split,yy+height,shade,topShade);
+                            }else{
+                                float mid=u+2,half=yy+height*.50f;
+                                int core=ClientStyle.mix(shade,style.glow(),style.style()==2?.25+.45*wave:.12+.22*wave);
+                                tileCorners(b,matrix,sx,sz,dz,-dx,u+border,mid,yy+split,half,shade,shade,core,shade);
+                                tileCorners(b,matrix,sx,sz,dz,-dx,mid,u+4,yy+split,half,shade,shade,shade,core);
+                                tileCorners(b,matrix,sx,sz,dz,-dx,u+border,mid,half,yy+height,shade,core,topShade,topShade);
+                                tileCorners(b,matrix,sx,sz,dz,-dx,mid,u+4,half,yy+height,core,shade,topShade,topShade);
+                            }
                         }
                     }
                 }
