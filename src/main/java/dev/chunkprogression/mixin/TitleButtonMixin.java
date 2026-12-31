@@ -22,7 +22,7 @@ abstract class TitleButtonMixin extends ClickableWidget {
         c.fill(x,y,x+w,y+1,selected?theme.accent():theme.edge());
         c.fill(x,y,x+2,y+h,selected?theme.accent():theme.edge());
         VanillaUi.border(c,x,y,w,h,theme,selected);
-        c.drawCenteredTextWithShadow(MinecraftClient.getInstance().textRenderer,getMessage(),x+w/2,y+(h-8)/2,active?0xfff4edff:0xff89819a);
+        drawScrollableText(c,MinecraftClient.getInstance().textRenderer,4,active?0xfff4edff:0xff89819a);
         ci.cancel();
     }
 }
