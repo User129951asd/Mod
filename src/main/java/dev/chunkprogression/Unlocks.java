@@ -7,7 +7,7 @@ public final class Unlocks {
     public static int required(String action){
         return switch(action){
             case "roll_block","roll_item","roll_mod","buy_roll" -> ROLL;
-            case "batch","contribute","contribute_full","story","travel","research","assemble" -> TERRITORY;
+            case "survey","batch","contribute","contribute_full","story","travel","research","assemble" -> TERRITORY;
             case "skill","recall" -> SKILLS;
             default -> 1;
         };

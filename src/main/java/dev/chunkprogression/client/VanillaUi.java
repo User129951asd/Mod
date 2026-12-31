@@ -45,6 +45,17 @@ public final class VanillaUi {
                     :grey<150?ClientStyle.mix(theme.edge(),theme.shade(),(grey-85)/65.0)
                     :grey<205?ClientStyle.mix(theme.shade(),theme.card(),(grey-150)/55.0)
                     :ClientStyle.mix(theme.card(),theme.accent(),(grey-205)/50.0*.68);
+                // Subtle light falloff, brushed texture and inset slot contrast.
+                // Preserve alpha and all original outlines, including custom resource packs.
+                double v=y/(double)Math.max(1,image.getHeight()-1),u=x/(double)Math.max(1,image.getWidth()-1);
+                if(grey>=150&&grey<205){
+                    double glow=Math.max(0,1-Math.hypot(u-.18,v-.08)*1.75);
+                    double grain=(Math.floorMod(x*37+y*73+x*y,11)-5)*.003;
+                    tint=ClientStyle.mix(tint,theme.accent(),.04+.16*glow+grain);
+                    tint=ClientStyle.mix(tint,0xff080916,.12*v);
+                }else if(grey>=85&&grey<150){
+                    tint=ClientStyle.mix(tint,0xff070b16,.22+v*.08);
+                }
                 int abgr=(alpha<<24)|((tint&255)<<16)|(tint&0xff00)|((tint>>16)&255);
                 image.setColor(x,y,abgr);
             }

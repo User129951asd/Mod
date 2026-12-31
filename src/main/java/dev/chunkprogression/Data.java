@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Persistent server state; serialized without Minecraft runtime objects. */
 public final class Data {
-    public int version = 7;
+    public int version = 8;
     public boolean legacy;
     public Campaign story=new Campaign();
     public long day = Long.MIN_VALUE;
@@ -57,7 +57,9 @@ public final class Data {
         public boolean pinMain=false;
         public long totalRolls=0;
         public Map<String,RollRecord> rollHistory=new LinkedHashMap<>();
-        public Quest active;
+        public Quest active, challenge;
+        public long challengeDay=Long.MIN_VALUE;
+        public String previousChallenge="";
         public List<Quest> daily = new ArrayList<>();
         public List<String> recentDailies = new ArrayList<>();
         public long day = Long.MIN_VALUE;
@@ -138,6 +140,9 @@ public final class Data {
         public int reservedTokens;
         public long reservedPrice;
         public Map<String,Integer> markers=new HashMap<>(), sites=new HashMap<>();
+        public Map<String,Integer> ruinPlans=new HashMap<>();
+        public Map<String,String> biomes=new HashMap<>();
+        public Map<String,String> vanillaSites=new HashMap<>();
         public Set<String> surveyed=new HashSet<>(), visited=new HashSet<>();
         public Map<String,Integer> heights=new HashMap<>();
         public int anchorX,anchorY,anchorZ;

@@ -11,7 +11,7 @@ import static dev.chunkprogression.Data.*;
 public final class Sites {
     public static boolean unstable(int x,int z){return (x!=0||z!=0)&&Math.floorMod(x*31+z*17,4)==0;}
     static final String RIFT="chunkprogression:echo";
-    static final int[] tiers={1,0,1,1,2,2,0,1,2,3,1,0,1,2,0,1,2,3,3,4,1,1,0,2,1,2,1,0};
+    static final int[] tiers={1,0,1,1,2,2,0,1,2,3,1,0,1,2,0,1,2,3,3,4,1,1,0,2,1,2,1,0,1,1,1,0,2,1,1,2,2,1,0,2,2,1,1,0,3,2,2,1};
     // Fixed expedition trail relative to spawn. The story terminals never repeat.
     static final int[][] oldRoute={{2,1},{1,1},{4,1},{3,1},{1,0},{4,2},{2,0},{-2,1},{-1,-2},{-2,2},{4,3},{3,3},{-2,-1},{0,3},{2,3},{-3,-3},{2,-2},{-3,2},{-3,1},{-3,0}};
     static final int[][] route={{7,4},{5,1},{13,6},{10,2},{1,0},{14,10},{3,3},{-11,-8},{-16,-1},{-5,17},{10,12},{6,15},{-7,-11},{-1,14},{2,11},{0,-16},{10,-12},{-10,14},{-13,9},{-17,5}};
@@ -31,7 +31,11 @@ public final class Sites {
         return List.of(key(x,z));
     }
     static List<String> group(ServerWorld w,Region r,int x,int z){
-        return Progression.id(w).equals("minecraft:overworld")?footprint(r,x,z):List.of(key(x,z));
+        if(!Progression.id(w).equals("minecraft:overworld"))return List.of(key(x,z));
+        List<String> original=footprint(r,x,z);
+        if(original.size()>1)return original;
+        Ruins.Plan plan=Ruins.plan(w,r,x,z);
+        return plan==null?original:plan.cells();
     }
     static int planned(Region r,int x,int z){
         int[][] layout=r.compactLayout?oldRoute:route;
@@ -46,12 +50,14 @@ public final class Sites {
         if(!d.equals(RIFT)){
             int[] first=coords(footprint(r,x,z).getFirst());
             int t=planned(r,first[0],first[1]);if(t>=0)return t;
-            int extra=optional(r,x,z);if(extra>=0)return extra;
+            int extra=optional(r,x,z);if(extra>=0)return r.ruinPlans.computeIfAbsent("old:"+key(x,z),k->Ruins.land(w,List.of(key(x,z)))?extra:-1);
+            Ruins.Plan ruin=Ruins.plan(w,r,x,z);if(ruin!=null)return ruin.type();
             if(!r.compactLayout&&Math.max(Math.abs(dx),Math.abs(dz))<=18)return -1;
             if(Math.abs(dx)<=4&&Math.abs(dz)<=4)return -1;
         }
         Random rand=new Random(w.getSeed()^(x*341873128712L+z*132897987541L));
-        if(rand.nextInt(d.equals(RIFT)?40:180)!=0)return -1;
+        if(rand.nextInt(d.equals(RIFT)?40:360)!=0)return -1;
+        if(!d.equals(RIFT)&&!Ruins.land(w,List.of(key(x,z))))return -1;
         int old=rand.nextInt(10);
         return rand.nextBoolean()?20+rand.nextInt(extraRoute.length):new int[]{6,1,14,7,12,2,0,15,8,16}[old];
     }
@@ -73,15 +79,27 @@ public final class Sites {
         for(int j=0;j<2&&!queue.isEmpty();j++){
             Probe q=queue.removeFirst(); String k=key(q.x,q.z);
             waiting.remove(q);q.r.surveyed.add(k);
+            q.r.biomes.putIfAbsent(k,biome(q.w,q.x,q.z,q.w.getSeaLevel()));
             if(q.r.open.containsKey(k)||q.r.markers.containsKey(k))continue;
             var chunk=q.w.getChunk(q.x,q.z,ChunkStatus.STRUCTURE_STARTS,true);
             if(chunk!=null)for(var ent:chunk.getStructureStarts().entrySet()){
                 if(!ent.getValue().hasChildren())continue;
-                String path=q.w.getRegistryManager().get(net.minecraft.registry.RegistryKeys.STRUCTURE).getId(ent.getKey()).getPath();
+                var id=q.w.getRegistryManager().get(net.minecraft.registry.RegistryKeys.STRUCTURE).getId(ent.getKey());
+                if(id==null||id.getPath().contains("mineshaft"))continue;
+                String path=id.getPath();
                 int tier=path.matches(".*(ancient_city|stronghold|mansion|end_city).*")?3:path.matches(".*(monument|trial_chambers|fortress|bastion).*")?2:path.matches(".*(village|temple|outpost).*")?1:0;
-                q.r.markers.merge(k,tier,Math::max);
+                q.r.markers.merge(k,tier+10,Math::max);q.r.vanillaSites.put(k,id.toString());
             }
         }
+    }
+    static String biome(ServerWorld w,int x,int z,int y){
+        var cm=w.getChunkManager();
+        return cm.getChunkGenerator().getBiomeSource().getBiome(x*4+2,y>>2,z*4+2,cm.getNoiseConfig().getMultiNoiseSampler()).getKey().map(k->k.getValue().toString()).orElse("");
+    }
+    static boolean near(Region r,int x,int z,int range){
+        for(int dx=-range;dx<=range;dx++)for(int dz=-range;dz<=range;dz++)
+            if(dx*dx+dz*dz<=range*range&&r.isOpen(x+dx,z+dz))return true;
+        return false;
     }
     static Map<String,Integer> visible(Region r,int range){
         Map<String,Integer> result=new HashMap<>();
@@ -252,6 +270,12 @@ public final class Sites {
         if(t<0||r.sites.containsKey(k))return;
         int bx=x*16+8,bz=z*16+8;
         int y=Math.max(w.getBottomY()+6,Math.min(w.getTopY()-17,w.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES,bx,bz)));
+        if(t>=28){
+            List<String> cells=group(w,r,x,z);
+            for(String cell:cells)if(r.heights.containsKey(cell)){y=r.heights.get(cell);break;}
+            Ruins.build(w,new BlockPos(bx,y,bz),t-28,cells.indexOf(k),cells.size());
+            r.sites.put(k,t);r.heights.put(k,y);return;
+        }
         if(t>=20){
             BlockPos origin=new BlockPos(bx,y,bz);
             extra(w,origin,t-20);

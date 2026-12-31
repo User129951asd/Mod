@@ -27,6 +27,24 @@ public final class DailyTasks {
         for(Data.Quest q:selected){recent.remove(key(q));recent.add(key(q));}
         while(recent.size()>9)recent.removeFirst();
     }
+    /** One special contract on every third sunrise (days 3, 6, 9...). */
+    public static boolean challengeDay(long day){return day>0&&Math.floorMod(day,3)==0;}
+    public static Data.Quest challenge(List<Data.Quest> choices,String previous,Random random,int level){
+        List<Data.Quest> candidates=new ArrayList<>();
+        for(Data.Quest q:choices){
+            // Choose achievable quantities, not a multiplication of scarce items.
+            if(!Set.of("walk","sprint","jump","climb","swim","place","eat","craft","mine","fish","kill","hunt","breed","excavate","smelt","chunks").contains(q.kind))continue;
+            if(key(q).equals(previous))continue;
+            int amount=q.amount;
+            if(q.kind.equals("walk"))amount=amount(random,900,1800);
+            else if(q.kind.equals("sprint"))amount=amount(random,600,1100);
+            else if(q.kind.equals("mine")&&amount<96||q.kind.equals("craft")&&amount<48||q.kind.equals("place")&&amount<48||q.kind.equals("climb")&&amount<120||q.kind.equals("swim")&&amount<180||q.kind.equals("fish")&&amount<10||q.kind.equals("kill")&&amount<10||q.kind.equals("chunks")&&amount<8||q.kind.equals("excavate")&&amount<120||q.kind.equals("eat")||q.kind.equals("jump"))continue;
+            Data.Quest c=new Data.Quest(q.kind,q.target,amount,180+Math.min(180,level*3),150+Math.min(350,level*5));
+            c.dimension=q.dimension;c.base=q.base;candidates.add(c);
+        }
+        if(candidates.isEmpty())return new Data.Quest("walk","",1200,220,180);
+        return candidates.get(random.nextInt(candidates.size()));
+    }
     /** Each recipe describes the input budget and output batch size. */
     public record Recipe(String result,int input,int output,int max){}
     public static final List<Recipe> WOOD=List.of(

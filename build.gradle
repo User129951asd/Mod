@@ -4,7 +4,7 @@ plugins {
     id 'fabric-loom' version '1.7.4'
     id 'maven-publish'
 }
-version = '0.7.0-alpha.2'
+version = '0.8.0-alpha.1'
 group = 'dev.chunkprogression'
 base { archivesName = 'chunk-progression' }
 repositories { mavenCentral() }
@@ -27,7 +27,7 @@ tasks.withType(JavaCompile).configureEach { options.release = 21; options.encodi
 test { useJUnitPlatform() }
 
 processResources {
-    from(zipTree('rift-resources.zip')) { exclude '**/lang/*.json' }
+    from(zipTree('rift-resources.zip')) { exclude '**/lang/*.json', '**/textures/item/file_*.png', '**/models/item/file_*.json' }
 }
 
 // Isolated startup check in CI. A stop command is queued before the first server tick.
@@ -47,4 +47,36 @@ if (System.getenv('CI') == 'true') {
         }
     }
     tasks.named('check') { dependsOn tasks.named('runServer') }
+}
+
+// Original 16x16 archive cards. Each has a serial pattern, different seal and paper tone.
+def archiveDir = layout.buildDirectory.dir('generated/archiveResources')
+tasks.register('generateArchiveArt') {
+    outputs.dir archiveDir
+    doLast {
+        def root = archiveDir.get().asFile
+        def textures = new File(root,'assets/chunkprogression/textures/item')
+        def models = new File(root,'assets/chunkprogression/models/item')
+        textures.mkdirs();models.mkdirs()
+        for(int i=0;i<50;i++){
+            def img = new java.awt.image.BufferedImage(16,16,java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            def rng = new Random(9081L + i*431L)
+            int paper = java.awt.Color.HSBtoRGB((float)(0.60+(i/10)*0.045),0.19f,0.89f)
+            int ink = java.awt.Color.HSBtoRGB((float)(0.63+(i%10)*0.035),0.52f,0.45f)
+            for(int y=1;y<15;y++)for(int x=3;x<13;x++){
+                if(x==12&&y==1||x==12&&y==2||x==11&&y==1)continue
+                img.setRGB(x,y,(x==3||x==12||y==1||y==14)?ink:paper)
+            }
+            for(int y=4;y<=10;y+=2)for(int x=5;x<6+rng.nextInt(5);x++)img.setRGB(x,y,ink)
+            int stamp=java.awt.Color.HSBtoRGB((float)((i%10)*0.095),0.65f,0.72f)
+            for(int y=10;y<=12;y++)for(int x=9;x<=11;x++)if(x==10||y==11||((i+1)>>(x-9+y-10)&1)==1)img.setRGB(x,y,stamp)
+            for(int bit=0;bit<6;bit++)if(((i+1)>>bit&1)==1)img.setRGB(5+bit,13,ink)
+            javax.imageio.ImageIO.write(img,'png',new File(textures,"file_${i}.png"))
+            new File(models,"file_${i}.json").text=groovy.json.JsonOutput.toJson([parent:'minecraft:item/generated',textures:[layer0:"chunkprogression:item/file_${i}"]])
+        }
+    }
+}
+processResources {
+    dependsOn tasks.named('generateArchiveArt')
+    from archiveDir
 }

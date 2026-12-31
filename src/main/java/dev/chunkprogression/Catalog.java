@@ -5,7 +5,7 @@ import static dev.chunkprogression.Data.*;
 
 /** Main progression and shop. Only the first three primary quests use movement. */
 public final class Catalog {
-    public static final int SHOP_LEVEL=15;
+    public static final int SHOP_LEVEL=1;
     public record Spec(String kind,String target,int amount){}
     public record Offer(String department,int departmentLevel,String item,int level,int count,int price){}
     private static Spec s(String kind,String target,int n){return new Spec(kind,target,n);}
@@ -50,17 +50,19 @@ public final class Catalog {
     private static final Set<String> EPIC=Set.of("diamond_block","emerald_block","ancient_debris","diamond","shulker_shell","totem_of_undying","netherite_scrap","heart_of_the_sea","crying_obsidian","echo_shard","conduit");
     private static final Set<String> RARE=Set.of("gold_block","iron_block","lapis_block","redstone_block","obsidian","gold_ingot","iron_ingot","ender_pearl","blaze_rod","golden_apple","amethyst_block");
     public static int rewardTier(String path,int vanillaTier){
-        return LEGENDARY.contains(path)?3:EPIC.contains(path)?2:RARE.contains(path)?1:Math.max(0,Math.min(3,vanillaTier));
+        return path.equals("bedrock")||path.equals("barrier")||LEGENDARY.contains(path)?3:path.endsWith("_spawn_egg")||EPIC.contains(path)?2:RARE.contains(path)?1:Math.max(0,Math.min(3,vanillaTier));
     }
     public static boolean rewardIdAllowed(String path){
-        return !path.contains("command_block")&&!path.contains("structure_block")&&!path.contains("structure_void")&&!path.contains("jigsaw")&&!path.equals("barrier")&&!path.equals("light")&&!path.equals("bedrock")&&!path.contains("spawn_egg")&&!path.equals("debug_stick")&&!path.equals("knowledge_book")&&!path.equals("end_portal_frame")&&!path.equals("reinforced_deepslate")&&!path.equals("spawner")&&!path.equals("trial_spawner")&&!path.equals("vault")&&!path.equals("budding_amethyst");
+        return !path.contains("command_block")&&!path.contains("structure_block")&&!path.contains("structure_void")&&!path.contains("jigsaw")&&!path.equals("light")&&!path.equals("debug_stick")&&!path.equals("knowledge_book")&&!path.equals("end_portal_frame")&&!path.equals("reinforced_deepslate")&&!path.equals("spawner")&&!path.equals("trial_spawner")&&!path.equals("vault")&&!path.equals("budding_amethyst");
     }
     private static Offer o(String department,int dl,String item,int level,int count,int price){return new Offer(department,dl,"minecraft:"+item,level,count,price);}
+    // Emergency rations accessible from day one, never a substitute for farming.
     public static final List<Offer> SHOP=List.of(
-        o("Выживание",15,"oak_log",15,8,25),o("Выживание",15,"dirt",15,16,12),o("Выживание",15,"cobblestone",16,32,20),o("Выживание",15,"oak_sapling",16,2,18),o("Выживание",15,"bread",17,6,22),o("Выживание",15,"coal",18,8,28),o("Выживание",15,"torch",18,16,20),o("Выживание",15,"wheat",19,12,35),o("Выживание",15,"sand",20,16,35),o("Выживание",15,"glass",21,16,48),o("Выживание",15,"leather",22,4,40),o("Выживание",15,"sugar_cane",23,8,35),
-        o("Ресурсы",25,"copper_ingot",25,6,45),o("Ресурсы",25,"iron_ingot",26,3,65),o("Ресурсы",25,"redstone",27,12,65),o("Ресурсы",25,"lapis_lazuli",28,10,65),o("Ресурсы",25,"gold_ingot",29,4,100),o("Ресурсы",25,"amethyst_shard",30,6,80),o("Ресурсы",25,"emerald",31,2,110),o("Ресурсы",25,"diamond",33,1,145),o("Ресурсы",25,"obsidian",35,4,115),
-        o("Незер",36,"quartz",36,16,100),o("Незер",36,"glowstone_dust",37,8,105),o("Незер",36,"soul_sand",38,8,80),o("Незер",36,"nether_wart",39,4,100),o("Незер",36,"magma_cream",40,4,120),o("Незер",36,"blaze_rod",42,2,150),o("Незер",36,"ender_pearl",44,2,150),o("Незер",36,"crying_obsidian",46,4,160),o("Незер",36,"ancient_debris",49,1,300),
-        o("Редкости",50,"prismarine_shard",50,8,130),o("Редкости",50,"experience_bottle",51,4,130),o("Редкости",50,"chorus_fruit",52,8,120),o("Редкости",50,"dragon_breath",54,2,250),o("Редкости",50,"shulker_shell",56,2,280),o("Редкости",50,"netherite_scrap",58,2,480),o("Редкости",50,"echo_shard",60,2,360),o("Редкости",50,"heart_of_the_sea",62,1,480),o("Редкости",50,"nautilus_shell",62,2,180),
-        o("Легенды",65,"totem_of_undying",65,1,550),o("Легенды",65,"nether_star",70,1,800),o("Легенды",65,"elytra",75,1,1500),o("Легенды",65,"netherite_ingot",80,1,900),o("Легенды",65,"dragon_egg",90,1,1800),new Offer("Ресурсы",25,"chunkprogression:material_0",25,2,60),new Offer("Редкости",50,"chunkprogression:artifact_1",52,1,500)
+        o("Еда",1,"bread",1,4,12),o("Еда",1,"apple",1,4,14),
+        o("Еда",1,"baked_potato",1,4,15),o("Еда",1,"cooked_cod",3,4,19),
+        o("Еда",1,"cooked_chicken",3,4,23),o("Еда",1,"cooked_salmon",5,4,25),
+        o("Еда",1,"cooked_beef",5,4,30),o("Еда",1,"cooked_porkchop",5,4,30),
+        o("Еда",1,"cooked_mutton",5,4,28),o("Еда",1,"pumpkin_pie",8,4,35),
+        o("Еда",1,"cookie",1,8,16),o("Еда",1,"golden_carrot",12,4,60)
     );
 }

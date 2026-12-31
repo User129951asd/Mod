@@ -41,13 +41,16 @@ public final class Net {
         public Map<String,Data.RollRecord> rollHistory=Map.of();
         public boolean admin;
         public Map<String,List<String>> footprints=new HashMap<>();public String bearing="";public int pending;public boolean legacy;public Campaign.Profile profile; public int step,ending,progress,online,votes[],route[];public boolean voted;
-        public Map<String,Integer> markers,sites; public int increment,cap;public Set<Integer> archive,discovered;
-        public Data.Quest active;
+        public Map<String,Integer> markers,sites;
+        public Map<String,String> biomes=Map.of(),markerNames=Map.of();
+        public Survey survey; public int increment,cap;public Set<Integer> archive,discovered;
+        public Data.Quest active,challenge;
         public List<Data.Quest> daily=List.of();
         public List<Catalog.Offer> shop=List.of();
         public Map<String,List<String>> open=Map.of();
         public Map<String,Map<String,FundView>> funds=Map.of();
     }
+    public record Survey(String dimension,String cell,String biome,int height,boolean exact,Map<String,Long> resources){}
     public record FundView(long paid,long cost){}
     public record Message(String type,String text,String item,int rarity){}
 }

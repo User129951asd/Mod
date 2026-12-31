@@ -12,9 +12,11 @@ import org.joml.Matrix4f;
 
 public final class Veil {
     static long lastHum,glitch;
-    private record Crack(double x,double y,double z,boolean xAxis,int normal,long start){}
+    private record Crack(double x,double y,double z,boolean xAxis,int normal,long start,int variant){}
     private static final java.util.List<Crack> cracks=new java.util.ArrayList<>();
-    public static void reset(){cracks.clear();}
+    private static long lastImpact;
+    private static int variant;
+    public static void reset(){cracks.clear();lastImpact=0;}
     public static void contact(double x,double y,double z,boolean xAxis){
         if(!ClientStyle.wallMotion()||ProgressionClient.view==null)return;
         if(xAxis)x=Math.rint(x/16)*16;else z=Math.rint(z/16)*16;
@@ -24,7 +26,11 @@ public final class Veil {
         long now=System.nanoTime();
         for(Crack cr:cracks)if(cr.xAxis==xAxis&&Math.abs(cr.x-x)<.8&&Math.abs(cr.z-z)<.8&&Math.abs(cr.y-y)<.8&&now-cr.start<1_000_000_000L)return;
         if(cracks.size()>=16)cracks.removeFirst();
-        cracks.add(new Crack(x,y,z,xAxis,minus?-1:1,now));
+        cracks.add(new Crack(x,y,z,xAxis,minus?-1:1,now,variant++%10));
+        if(now-lastImpact>450_000_000L){
+            lastImpact=now;
+            MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(net.minecraft.sound.SoundEvents.BLOCK_GLASS_HIT,.60f+(variant%4)*.06f,.12f));
+        }
     }
     public static void punch(){
         MinecraftClient c=MinecraftClient.getInstance();
@@ -128,14 +134,25 @@ public final class Veil {
         // A separate plane a few centimetres inside the wall, not coplanar with it.
         float x=(float)(cr.x-eye.x+(cr.xAxis?cr.normal*.055:0));
         float y=(float)(cr.y-eye.y),z=(float)(cr.z-eye.z+(!cr.xAxis?cr.normal*.055:0));
-        for(int i=0;i<7;i++){
-            double angle=i*2*Math.PI/7+.12*(i%3),du=Math.cos(angle)*size,dv=Math.sin(angle)*size;
-            double a=du*.35-.13*Math.sin(angle),bb=dv*.35+.13*Math.cos(angle);
-            double e=du*.72+.12*Math.sin(angle),f=dv*.72-.12*Math.cos(angle);
-            line(b,m,x,y,z,cr.xAxis,0,0,a,bb,.022,bright);
-            line(b,m,x,y,z,cr.xAxis,a,bb,e,f,.015,bright);
-            line(b,m,x,y,z,cr.xAxis,e,f,du,dv,.009,dim);
-            if(i%2==0)line(b,m,x,y,z,cr.xAxis,e,f,e+.24*Math.cos(angle+.8),f+.24*Math.sin(angle+.8),.009,dim);
+        java.util.Random random=new java.util.Random(8153L+cr.variant*137L);
+        int rays=5+random.nextInt(5);double phase=random.nextDouble()*Math.PI*2;
+        for(int i=0;i<rays;i++){
+            double angle=phase+i*2*Math.PI/rays+(random.nextDouble()-.5)*.65;
+            double length=size*(.55+random.nextDouble()*.7),px=0,py=0;
+            int segments=3+random.nextInt(3);
+            for(int j=1;j<=segments;j++){
+                double f=j/(double)segments,offset=(random.nextDouble()-.5)*.24*size;
+                double nx=Math.cos(angle)*length*f-Math.sin(angle)*offset;
+                double ny=Math.sin(angle)*length*f+Math.cos(angle)*offset;
+                line(b,m,x,y,z,cr.xAxis,px,py,nx,ny,.021*(1-f)+.004,j<=2?bright:dim);
+                if(j>1&&j<segments&&random.nextBoolean()){
+                    double fork=angle+(random.nextBoolean()?1:-1)*(.45+random.nextDouble());
+                    double fx=nx+Math.cos(fork)*size*.23,fy=ny+Math.sin(fork)*size*.23;
+                    line(b,m,x,y,z,cr.xAxis,nx,ny,fx,fy,.007,dim);
+                    if(random.nextBoolean())line(b,m,x,y,z,cr.xAxis,fx,fy,fx+Math.cos(fork+.3)*size*.13,fy+Math.sin(fork+.3)*size*.13,.004,dim);
+                }
+                px=nx;py=ny;
+            }
         }
     }
     private static void line(VertexConsumer b,Matrix4f m,float x,float y,float z,boolean xAxis,double a,double c,double d,double e,double width,int color){

@@ -51,6 +51,14 @@ public final class ProgressionClient implements ClientModInitializer {
     public static final String[] RARITY_NAMES={"Обычная","Редкая","Эпическая","Легендарная"};
     @Override public void onInitializeClient(){
         ClientStyle.load();
+        net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client,screen,width,height)->{
+            if(screen instanceof net.minecraft.client.gui.screen.option.OptionsScreen){
+                int w=width>=410?132:90;
+                net.fabricmc.fabric.api.client.screen.v1.Screens.getButtons(screen).add(
+                    net.minecraft.client.gui.widget.ButtonWidget.builder(Text.literal(width>=410?"Настройки мода":"Мод"),button->client.setScreen(new ProgressionScreen(screen)))
+                        .dimensions(6,6,w,20).build());
+            }
+        });
         net.fabricmc.fabric.api.resource.ResourceManagerHelper.get(net.minecraft.resource.ResourceType.CLIENT_RESOURCES)
             .registerReloadListener(new net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener(){
                 @Override public Identifier getFabricId(){return Identifier.of("chunkprogression","clear_gui_skins");}
@@ -203,6 +211,7 @@ public final class ProgressionClient implements ClientModInitializer {
     public static String label(Data.Quest q){
         if(q==null)return "";
         return switch(q.kind){
+            case "chunks" -> "Посетить разные чанки: "+q.amount;
             case "biomes" -> "Посетить разные биомы: "+q.amount;
             case "height" -> "Подняться до Y = "+q.target+" или выше";
             case "below" -> "Спуститься ниже Y = "+q.target;
@@ -262,8 +271,9 @@ public final class ProgressionClient implements ClientModInitializer {
             int pw=Math.max(100,Math.min(205,width/2-10)),px=width-pw-8;
             List<Data.Quest> daily=new ArrayList<>();
             for(int i=0;i<v.daily.size()&&i<3;i++)if((v.pinnedDailies&(1<<i))!=0&&!v.daily.get(i).complete)daily.add(v.daily.get(i));
-            pinnedBottom=pinnedGroup(ctx,c,"ЕЖЕДНЕВНЫЕ",daily,px,pinnedBottom,pw,ClientStyle.menu().accent());
-            if(v.pinMain&&v.active!=null&&!v.active.complete)pinnedBottom=pinnedGroup(ctx,c,"ГЛАВНОЕ",List.of(v.active),px,pinnedBottom,pw,0xfff0bb6d);
+            pinnedBottom=pinnedGroup(ctx,c,"Ежедневное",daily,px,pinnedBottom,pw,ClientStyle.menu().accent());
+            if(v.pinnedDailies!=0&&v.challenge!=null&&!v.challenge.complete)pinnedBottom=pinnedGroup(ctx,c,"Задание дня",List.of(v.challenge),px,pinnedBottom,pw,0xffe6c384);
+            if(v.pinMain&&v.active!=null&&!v.active.complete)pinnedBottom=pinnedGroup(ctx,c,"Главное",List.of(v.active),px,pinnedBottom,pw,0xfff0bb6d);
         }
         for(int slot=0;slot<popups.size();slot++){
             Net.Message toast=popups.get(slot).message();long toastAt=popups.get(slot).start();
