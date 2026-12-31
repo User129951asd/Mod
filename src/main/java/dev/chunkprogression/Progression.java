@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
 import static dev.chunkprogression.Data.*;
+import static net.minecraft.entity.effect.StatusEffects.*;
 
 public final class Progression {
     private final MinecraftServer server;
@@ -50,7 +51,8 @@ public final class Progression {
             config=Store.read(configPath,Config.class,new Config());
             int previousBaseXp=existed?config.baseXp:100,previousXpIncrement=existed?config.xpIncrement:35;
             state=Store.read(savePath,Data.class,new Data());
-            if(state.version<1||state.version>2)throw new IOException("Unsupported save format "+state.version);
+            if(state.version<3&&java.nio.file.Files.exists(savePath))state.legacy=true;
+            if(state.version<1||state.version>3)throw new IOException("Unsupported save format "+state.version);
             if(state.version==1&&java.nio.file.Files.exists(savePath)){
                 Path backup=savePath.resolveSibling("state-pre-0.2.0.json");
                 if(!java.nio.file.Files.exists(backup))java.nio.file.Files.copy(savePath,backup);
@@ -58,11 +60,13 @@ public final class Progression {
             boolean configChanged=config.migrateBalance();
             if(!existed||configChanged)Store.write(configPath,config);
             if(state.migrate(config,previousBaseXp,previousXpIncrement))dirty=true;
+            state.version=3;
         } catch(IOException e){throw new IllegalStateException("Chunk Progression: refusing to overwrite unreadable data",e);}
     }
     public void start(){
         ServerWorld w=server.getOverworld();
         if(!region(w).initialized)initialize(w,w.getSpawnPos(),true);
+        if(!state.legacy)for(ServerWorld world:server.getWorlds()){Region area=region(world);for(String k:area.open.keySet()){int[] q=coords(k);sites.expand(world,area,q[0],q[1]);}}
         state.day=Math.max(state.day,Math.floorDiv(w.getTimeOfDay(),24000L)); dirty=true;
         save();
     }
@@ -94,6 +98,8 @@ public final class Progression {
     private void scan(ServerWorld w,Region r,int cx,int cz){
         if(r.isOpen(cx,cz))return;
         WorldChunk c=w.getChunk(cx,cz);
+        if(r.initialized&&!state.legacy)Sites.build(w,r,cx,cz);
+        r.markers.remove(key(cx,cz));if(!state.legacy)sites.expand(w,r,cx,cz);
         NaturalChunk n=new NaturalChunk();n.minY=w.getBottomY();
         BlockPos.Mutable pos=new BlockPos.Mutable();
         Map<String,Long> collected=new HashMap<>();
@@ -179,9 +185,9 @@ public final class Progression {
     public void join(ServerPlayerEntity p){
         Player d=data(p);ServerWorld w=p.getServerWorld();
         if(!region(w).initialized)initialize(w,p.getBlockPos(),w==server.getOverworld());
-        boundary(p);ensureQuests(p,d);send(p);
+        syncStory(d);boundary(p);ensureQuests(p,d);send(p);
     }
-    public void leave(ServerPlayerEntity p){last.remove(p.getUuid());breaking.remove(p.getUuid());requestTicks.remove(p.getUuid());rollReady.remove(p.getUuid());save();}
+    public void leave(ServerPlayerEntity p){catches.remove(p.getUuid());last.remove(p.getUuid());breaking.remove(p.getUuid());requestTicks.remove(p.getUuid());rollReady.remove(p.getUuid());save();}
     private void boundary(ServerPlayerEntity p){
         ServerWorld w=p.getServerWorld();Region r=region(w);
         if(!r.initialized)initialize(w,p.getBlockPos(),w==server.getOverworld());
@@ -204,7 +210,9 @@ public final class Progression {
         return true;
     }
     public void afterBreak(ServerPlayerEntity p,BlockPos pos,BlockState st){
-        Break b=breaking.remove(p.getUuid());if(b==null||!b.pos.equals(pos)||!b.natural)return;
+        Break b=breaking.remove(p.getUuid());if(b==null||!b.pos.equals(pos))return;
+        if(st.isOf(Blocks.WHEAT)&&st.get(CropBlock.AGE)==7&&data(p).profile.has(32))give(p,Items.WHEAT,1);
+        if(!b.natural)return;if(!p.isCreative())mining(p,st);
         Player d=data(p);
         if(d.active!=null&&"mine".equals(d.active.kind)&&d.active.target.equals(b.block))d.active.add(1);
         for(Quest q:d.daily)if("mine".equals(q.kind)&&q.target.equals(b.block)&&(q.dimension.isEmpty()||q.dimension.equals(id(p.getServerWorld()))))q.add(1);
@@ -301,6 +309,9 @@ public final class Progression {
         }
     }
     private void reward(ServerPlayerEntity p,Player d,Quest q,boolean main){
+        var a=d.profile;
+        if(main&&d.main>=39&&(d.main+1)%10==0){int tokens=1+d.main/30;a.tokens+=tokens;notice(p,"chunk","Жетоны открытия: +"+tokens,"",0);}
+        q.coins+=main?(a.has(12)?10:0)+(a.has(16)?18:0):(a.has(10)?3:0)+(a.has(13)?6:0)+(a.has(17)?10:0);
         q.complete=true;d.credit(q.coins);int old=d.level;
         int levels=d.awardXp(q.xp,config);
         notice(p,main?"main":"quest",(main?"Главное задание":"Ежедневное задание")+" выполнено: +"+q.xp+" XP, +"+q.coins+" Космонов","",0);
@@ -322,7 +333,8 @@ public final class Progression {
         for(Quest q:d.daily)if(!q.complete&&q.progress>=q.amount)reward(p,d,q,false);
     }
     public void tick(){
-        tick++;
+        tick++;if(tick%3==0)for(ServerWorld world:server.getWorlds())processBatch(world);
+        if(!sites.queue.isEmpty()){sites.survey();dirty=true;}
         long day=Math.floorDiv(server.getOverworld().getTimeOfDay(),24000L);
         if(day>state.day){state.day=day;dirty=true;}
         for(ServerPlayerEntity p:server.getPlayerManager().getPlayerList()){
@@ -331,7 +343,7 @@ public final class Progression {
                 Player d=data(p);ensureQuests(p,d);
                 update(p,d,d.active);for(Quest q:d.daily)update(p,d,q);
                 check(p,d);dailyAvailability(p,d);
-                if(tick%20==0)send(p);
+                if(tick%20==0){second(p,d);send(p);}
             }
         }
         if(tick%100==0)save();
@@ -340,13 +352,17 @@ public final class Progression {
         if(!ServerPlayNetworking.canSend(p,Net.Snapshot.ID))return;
         Player d=data(p);Region r=region(p.getServerWorld());
         Net.View v=new Net.View();v.dimension=id(p.getServerWorld());v.playerX=p.getBlockX()>>4;v.playerZ=p.getBlockZ()>>4;
+        var a=d.profile;var story=state.story;v.profile=a;v.legacy=state.legacy;v.pending=r.pending.size();v.step=story.step;v.ending=story.ending;v.progress=story.progress;v.route=story.route;v.online=online().size();v.votes=story.tally(online());v.voted=story.votes.containsKey(p.getUuidAsString());
+        v.archive=story.archive;v.discovered=story.discovered;v.increment=config.chunkCostIncrement;v.cap=config.maxChunkCost;
+        v.markers=Sites.visible(r,8+(a.has(1)?1:0)+(a.has(5)?1:0)+(a.has(8)?2:0));
+        v.sites=new HashMap<>();for(String k:r.sites.keySet())if(r.visited.contains(k))v.sites.put(k,r.sites.get(k));
         v.level=d.level;v.xp=d.xp;v.xpRequired=config.xpRequired(d.level);v.rolls=d.rolls;v.coins=d.coins;v.main=d.main;v.active=d.active;
-        v.daily=d.daily;v.shop=Catalog.SHOP;v.admin=p.hasPermissionLevel(2);v.nextCost=config.cost(r.open.size());v.day=state.day;
+        v.daily=d.daily;v.shop=Catalog.SHOP.stream().map(o->new Catalog.Offer(o.department(),o.departmentLevel(),o.item(),o.level(),o.count(),a.price(o.price()))).toList();v.admin=p.hasPermissionLevel(2);v.nextCost=config.cost(r.open.size());v.day=state.day;
         ServerWorld overworld=server.getOverworld();
         v.daylightCycle=overworld.getGameRules().getBoolean(GameRules.DO_DAYLIGHT_CYCLE);
         v.ticksUntilDawn=Math.max(0,(state.day+1)*24000L-overworld.getTimeOfDay());
-        v.pinnedDailies=d.pinnedDailies;v.pinMain=d.pinMain;v.rollCost=config.spinPrice();
-        v.totalRolls=d.totalRolls;v.rollHistory=d.rollHistory;v.rarityWeights=config.weights();
+        v.pinnedDailies=d.pinnedDailies;v.pinMain=d.pinMain;v.rollCost=a.spin(config.spinPrice());
+        v.totalRolls=d.totalRolls;v.rollHistory=d.rollHistory;v.rarityWeights=a.weights(config.weights());
         ensureRewardPools();
         v.blockPools=blockRewardPools.stream().mapToInt(List::size).toArray();
         v.itemPools=itemRewardPools.stream().mapToInt(List::size).toArray();
@@ -354,7 +370,7 @@ public final class Progression {
         for(var e:state.worlds.entrySet()){
             opened.put(e.getKey(),new ArrayList<>(e.getValue().open.keySet()));
             Map<String,Net.FundView> f=new HashMap<>();
-            for(var a:e.getValue().funds.entrySet())f.put(a.getKey(),new Net.FundView(a.getValue().paid,a.getValue().cost));
+            for(var fund:e.getValue().funds.entrySet())f.put(fund.getKey(),new Net.FundView(fund.getValue().paid,fund.getValue().cost));
             funds.put(e.getKey(),f);
         }
         v.open=opened;v.funds=funds;
@@ -367,12 +383,14 @@ public final class Progression {
     private void announce(String message){for(ServerPlayerEntity player:server.getPlayerManager().getPlayerList()){notice(player,"chunk",message,"",0);send(player);}}
     private void contribute(ServerPlayerEntity p,Net.Request req,boolean full){
         ServerWorld w=p.getServerWorld();Region r=region(w);Player d=data(p);
+        if(!r.pending.isEmpty()){notice(p,"error","Дождитесь открытия территории","",0);return;}
         if(!id(w).equals(req.dimension)||Math.abs((long)req.x)>1874999L||Math.abs((long)req.z)>1874999L||!r.adjacent(req.x,req.z)||(!full&&req.amount<=0))return;
         String key=key(req.x,req.z);
         Funding existing=r.funds.get(key);
-        long remaining=existing==null?config.cost(r.open.size()):Math.max(0,existing.cost-existing.paid);
+        long remaining=existing==null?Territory.quote(config.cost(r.open.size()),config.chunkCostIncrement,config.maxChunkCost,1,0,d.profile.landBonus()):Math.max(0,existing.cost-existing.paid);
+        if(full&&req.quote!=remaining){notice(p,"error","Цена изменилась, проверьте взнос","",0);return;}
         if((full&&d.coins<remaining)||(!full&&d.coins<=0&&remaining>0)){notice(p,"error","Недостаточно Космонов","",0);return;}
-        Funding f=r.funds.computeIfAbsent(key,k->new Funding(config.cost(r.open.size())));
+        Funding f=r.funds.computeIfAbsent(key,k->new Funding(remaining));
         long paid=f.contribute(d,p.getUuidAsString(),full?remaining:req.amount);if(paid<=0&&f.paid<f.cost){notice(p,"error","Недостаточно Космонов","",0);return;}
         dirty=true;
         if(f.paid>=f.cost){
@@ -389,13 +407,13 @@ public final class Progression {
         if(index<0||index>=Catalog.SHOP.size())return;
         Catalog.Offer o=Catalog.SHOP.get(index);Player d=data(p);
         if(d.level<Catalog.SHOP_LEVEL||d.level<o.level()||d.level<o.departmentLevel()){notice(p,"error","Товар ещё закрыт","",0);return;}
-        if(d.coins<o.price()){notice(p,"error","Недостаточно Космонов","",0);return;}
+        if(d.coins<d.profile.price(o.price())){notice(p,"error","Недостаточно Космонов","",0);return;}
         Item item=item(o.item());if(item==Items.AIR)return;
-        d.coins-=o.price();give(p,item,o.count());dirty=true;notice(p,"shop","Покупка: "+o.count()+" шт.",o.item(),0);
+        d.coins-=d.profile.price(o.price());give(p,item,o.count());dirty=true;notice(p,"shop","Покупка: "+o.count()+" шт.",o.item(),0);
         update(p,d,d.active);check(p,d);save();
     }
-    private int rarity(List<List<Item>> pools){
-        int[] weights=config.weights();
+    private int rarity(List<List<Item>> pools,Player d){
+        int[] weights=d.profile.weights(config.weights());
         int total=0;for(int i=0;i<4;i++)if(!pools.get(i).isEmpty())total+=weights[i];
         if(total<=0)return -1;
         int n=random.nextInt(total);
@@ -407,7 +425,7 @@ public final class Progression {
         return Catalog.rewardTier(Registries.ITEM.getId(s.getItem()).getPath(),vanilla);
     }
     private boolean eligible(Item i,boolean blocks){
-        return i!=Items.AIR&&blocks==(i instanceof BlockItem)&&Catalog.rewardIdAllowed(Registries.ITEM.getId(i).getPath());
+        if(Relics.items.indexOf(i)>=100)return false;return i!=Items.AIR&&blocks==(i instanceof BlockItem)&&Catalog.rewardIdAllowed(Registries.ITEM.getId(i).getPath());
     }
     private void ensureRewardPools(){
         if(blockRewardPools!=null)return;
@@ -420,19 +438,19 @@ public final class Progression {
     }
     private void buyRoll(ServerPlayerEntity p){
         Player d=data(p);
-        if(!d.purchaseRoll(config)){notice(p,"error","Недостаточно Космонов для крутки","",0);return;}
-        dirty=true;notice(p,"shop","Крутка куплена за "+config.spinPrice()+" КС","",0);save();
+        int price=d.profile.spin(config.spinPrice());if(d.coins<price||d.rolls>=1000000){notice(p,"error","Недостаточно Космонов для крутки","",0);return;}
+        d.coins-=price;d.rolls++;dirty=true;notice(p,"shop","Крутка куплена за "+price+" КС","",0);save();
     }
     private void roll(ServerPlayerEntity p,boolean blocks){
         Player d=data(p);if(d.rolls<=0){notice(p,"error","Нет доступных круток","",0);return;}
         if(tick<rollReady.getOrDefault(p.getUuid(),0L)){notice(p,"error","Дождитесь завершения рулетки","",0);return;}
         ensureRewardPools();
         List<List<Item>> pools=blocks?blockRewardPools:itemRewardPools;
-        int rarity=rarity(pools);
+        int rarity=rarity(pools,d);
         if(rarity<0){notice(p,"error","Нет подходящих наград","",0);return;}
         List<Item> pool=pools.get(rarity);Item chosen=pool.get(random.nextInt(pool.size()));
         String chosenId=Registries.ITEM.getId(chosen).toString();
-        d.rolls--;d.recordRoll(chosenId,rarity,blocks);rollReady.put(p.getUuid(),tick+100);give(p,chosen,1);dirty=true;
+        if(!d.profile.has(42)||random.nextInt(20)!=0)d.rolls--;if(d.profile.has(46)&&random.nextInt(10)==0)give(p,chosen,1);d.recordRoll(chosenId,rarity,blocks);rollReady.put(p.getUuid(),tick+100);give(p,chosen,1);dirty=true;
         notice(p,"roll",blocks?"block":"item",chosenId,rarity);
         update(p,d,d.active);check(p,d);save();
     }
@@ -453,7 +471,7 @@ public final class Progression {
         d.active.progress=d.active.amount;check(p,d);dirty=true;send(p);save();
     }
     public void adminChunks(ServerPlayerEntity p,int count){
-        if(!p.hasPermissionLevel(2))return;ServerWorld w=p.getServerWorld();Region r=region(w);count=MathHelper.clamp(count,1,32);
+        if(!p.hasPermissionLevel(2))return;ServerWorld w=p.getServerWorld();Region r=region(w);if(!r.pending.isEmpty())return;count=MathHelper.clamp(count,1,32);
         for(int i=0;i<count;i++){
             Set<String> candidates=new LinkedHashSet<>();
             for(String k:r.open.keySet()){int[] v=coords(k);for(int[] a:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})if(r.adjacent(v[0]+a[0],v[1]+a[1]))candidates.add(key(v[0]+a[0],v[1]+a[1]));}
@@ -471,6 +489,11 @@ public final class Progression {
             Net.Request req=Store.JSON.fromJson(json,Net.Request.class);if(req==null||req.type==null)return;
             switch(req.type){
                 case "sync" -> {}
+                case "batch" -> purchase(p,req);
+                case "skill" -> {if(data(p).profile.learn(req.index,state.story.step)){dirty=true;save();notice(p,"quest","Навык изучен","",0);}}
+                case "story" -> storyAction(p,req);
+                case "travel" -> travel(p);
+                case "research","assemble" -> research(p,req.index,req.type.equals("assemble"));
                 case "contribute" -> contribute(p,req,false);
                 case "contribute_full" -> contribute(p,req,true);
                 case "buy_roll" -> buyRoll(p);
@@ -488,5 +511,240 @@ public final class Progression {
             }
             send(p);
         }catch(RuntimeException e){ChunkProgression.LOG.warn("Rejected progression request",e);}
+    }
+    private final Sites sites=new Sites();
+    private final Map<UUID,Integer> catches=new HashMap<>();
+    private List<String> online(){return server.getPlayerManager().getPlayerList().stream().map(ServerPlayerEntity::getUuidAsString).toList();}
+    private void syncStory(Player d){
+        var a=d.profile;int s=state.story.step;
+        while(a.claimed<s){
+            int n=++a.claimed;
+            d.credit(30+n*2);d.awardXp(40+n*3,config);
+            if(n%5==0){
+                a.tokens+=1+(n>=40?2:0)+(a.has(3)?1:0);
+                d.credit((a.has(14)?20:0)+(a.has(18)?80:0));
+            }
+        }
+        a.unbound=s>=50;
+        if(state.story.discovered.size()>=20&&!a.sitesPaid){a.tokens+=5;a.sitesPaid=true;dirty=true;}
+    }
+    private void advance(){
+        Campaign c=state.story;if(c.step>=50)return;
+        c.archive.add(c.step);c.step++;c.progress=0;c.votes.clear();dirty=true;
+        for(ServerPlayerEntity p:server.getPlayerManager().getPlayerList()){
+            syncStory(data(p));
+            give(p,Relics.items.get(99+c.step),1);
+            notice(p,"main",c.step==50?"Финал: "+Campaign.END[c.ending]:"Запись "+c.step+" · +"+(c.step%5==0?2:1)+" очк. навыков","",2);
+            send(p);
+        }
+        save();
+    }
+    private void storyAction(ServerPlayerEntity p,Net.Request req){
+        Campaign c=state.story;
+        if(c.step!=req.index||c.step>=50)return;
+        var t=Campaign.task(c.step);
+        if(t.kind().equals("vote")){
+            if(c.vote(p.getUuidAsString(),req.amount,online())){
+                for(Player participant:state.players.values()){
+                    if(req.amount==0)participant.profile.tokens+=2;
+                    if(req.amount==1)participant.credit(250);
+                    if(req.amount==2)participant.rolls++;
+                }
+                advance();
+            }
+            dirty=true;save();
+        }else if(t.kind().equals("give")){
+            Item it=item("minecraft:"+t.target());
+            if(it==Items.AIR)return;
+            int left=t.count()-c.progress;
+            for(int i=0;i<p.getInventory().size()&&left>0;i++){
+                ItemStack s=p.getInventory().getStack(i);if(!s.isOf(it))continue;
+                int n=Math.min(s.getCount(),left);s.decrement(n);left-=n;c.progress+=n;dirty=true;
+                if(it==Items.WATER_BUCKET)give(p,Items.BUCKET,n);
+            }
+            if(left==0)advance();else{notice(p,"quest","Сдано "+c.progress+" из "+t.count(),"",0);save();}
+        }
+    }
+    private void purchase(ServerPlayerEntity p,Net.Request req){
+        var w=p.getServerWorld();var r=region(w);var d=data(p);var a=d.profile;
+        if(!r.pending.isEmpty()){notice(p,"error","Дождитесь открытия территории","",0);return;}
+        if(!id(w).equals(req.dimension))return;
+        List<String> cells=Territory.order(r.open.keySet(),req.cells);
+        if(cells.isEmpty()||cells.stream().anyMatch(r.funds::containsKey)){
+            notice(p,"error","Проверьте соседство и отдельные взносы","",0);return;
+        }
+        int n=cells.size(),tokens=Math.min(n,a.tokens);
+        if(req.amount!=tokens)return;
+        long price=Territory.quote(config.cost(r.open.size()),config.chunkCostIncrement,config.maxChunkCost,n,tokens,a.landBonus());
+        if(req.quote!=price||price>d.coins){notice(p,"error","Проверьте баланс и новую цену","",0);return;}
+        d.coins-=price;a.tokens-=tokens;dirty=true;
+        r.pending.addAll(cells);r.buyer=p.getUuidAsString();r.reservedTokens=tokens;r.reservedPrice=price;
+        save();announce("Открываем территорию · "+n+" чанков");
+    }
+    private void processBatch(ServerWorld w){
+        Region r=region(w);
+        if(r.pending.isEmpty())return;
+        String k=r.pending.getFirst();int[] pos=coords(k);
+        try{
+            ChunkPos loading=new ChunkPos(pos[0],pos[1]);
+            var manager=w.getChunkManager();
+            if(manager.getWorldChunk(pos[0],pos[1])==null){
+                manager.addTicket(net.minecraft.server.world.ChunkTicketType.PORTAL,loading,2,loading.getStartPos());
+                return;
+            }
+            manager.removeTicket(net.minecraft.server.world.ChunkTicketType.PORTAL,loading,2,loading.getStartPos());
+            if(!r.adjacent(pos[0],pos[1]))throw new IllegalStateException("Disconnected reservation");
+            scan(w,r,pos[0],pos[1]);
+            int paidCells=r.pending.size()-r.reservedTokens;
+            if(paidCells>0)r.reservedPrice-=r.reservedPrice/paidCells;
+            else r.reservedTokens--;
+            r.pending.removeFirst();dirty=true;
+            if(r.pending.isEmpty()){r.buyer="";save();announce("Территория открыта");}
+        }catch(RuntimeException ex){
+            ChunkProgression.LOG.error("Batch interrupted",ex);
+            Player d=state.players.get(r.buyer);
+            if(d!=null){d.profile.tokens+=r.reservedTokens;d.credit(r.reservedPrice);}
+            r.pending.clear();r.buyer="";r.reservedTokens=0;r.reservedPrice=0;
+            dirty=true;save();announce("Открытие остановлено, остаток возвращён");
+        }
+    }
+    private void effect(ServerPlayerEntity p,net.minecraft.registry.entry.RegistryEntry<net.minecraft.entity.effect.StatusEffect> e,int duration,int power){
+        p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(e,duration,power,true,false,true));
+    }
+    private void anomaly(ServerPlayerEntity p,int i){
+        var d=data(p);var a=d.profile;
+        if(a.phenomena.add(i)&&a.phenomena.size()==15){a.tokens+=3;d.credit(500);}
+        notice(p,"anomaly",Campaign.ANOM[i],"",i);
+        boolean echo=id(p.getServerWorld()).equals(Sites.RIFT);
+        if(a.has(54)||echo)give(p,Relics.items.get(0),(a.has(54)?1:0)+(echo?(state.story.ending==2?4:1):0));
+        if(a.has(57))d.credit(25);
+        if(a.has(58))d.awardXp(40,config);
+        if(echo&&++a.contractProgress>=3+a.contracts%5){
+            a.contractProgress=0;a.contracts++;a.tokens+=state.story.ending==1?3:1;
+            d.credit(180);d.awardXp(300,config);give(p,Relics.items.get(14),2);
+            notice(p,"main","Замеры завершены · +180 КС, +300 XP","",0);
+        }
+        dirty=true;
+        if(a.has(59)||state.story.ending==0||p.isCreative())return;
+        switch(i){
+            case 0->effect(p,BLINDNESS,a.has(50)?16:50,0);
+            case 1->effect(p,WEAKNESS,a.has(51)?40:140,0);
+            case 2->{if(!a.has(52)&&p.getHealth()>4)p.damage(p.getDamageSources().magic(),2);}
+            case 3->effect(p,DARKNESS,a.has(53)?25:90,0);
+            case 4->{if(!a.has(55))effect(p,SLOWNESS,100,1);}
+            case 5->{if(!a.has(56))effect(p,LEVITATION,22,0);}
+            case 6->effect(p,HUNGER,70,0);
+            case 7->p.sendMessage(Text.literal("§5[Станция] "+p.getName().getString()+", ты уже здесь."),false);
+            case 8->effect(p,NAUSEA,85,0);
+            case 9->effect(p,GLOWING,150,0);
+            case 10->effect(p,NIGHT_VISION,280,0);
+            case 11->effect(p,HASTE,180,2);
+            case 12->effect(p,SPEED,120,1);
+            case 13->effect(p,INVISIBILITY,140,0);
+            case 14->effect(p,JUMP_BOOST,100,2);
+        }
+    }
+    private void second(ServerPlayerEntity p,Player d){
+        Campaign c=state.story;var a=d.profile;syncStory(d);
+        var w=p.getServerWorld();Region r=region(w);String k=key(p.getBlockX()>>4,p.getBlockZ()>>4);
+        Integer site=r.sites.get(k);
+        boolean echo=id(w).equals(Sites.RIFT);
+        if(site!=null&&Math.abs(p.getBlockY()-r.heights.get(k))<12&&r.visited.add(k)){
+            c.discovered.add(site);dirty=true;
+            d.credit(25+(a.has(2)?12:0)+(a.has(7)?20:0));
+            if(a.has(6))d.awardXp(30,config);
+            notice(p,"main","Обнаружено: "+Campaign.SITE[site],"",1);
+            if(c.discovered.size()==20)for(Player owner:state.players.values())if(!owner.profile.sitesPaid){owner.profile.sitesPaid=true;owner.profile.tokens+=5;}
+            if(c.step>0||site==4)anomaly(p,site%15);
+        }
+        if(c.step<50){
+            var t=Campaign.task(c.step);
+            if(t.kind().equals("site")&&c.discovered.contains(Integer.parseInt(t.target())))advance();
+        }
+        boolean unstable=echo&&Sites.unstable(p.getBlockX()>>4,p.getBlockZ()>>4);
+        if(c.step>0&&(echo||site!=null||tick%3600==0)&&tick%(echo?(c.ending==2?300:600)/(unstable?2:1):1200)==0){
+            anomaly(p,random.nextInt(15));
+            if(unstable)give(p,Relics.items.get(14),1);
+        }
+        if(a.has(20)&&p.isSubmergedInWater())effect(p,WATER_BREATHING,65,0);
+        if(a.has(21)&&p.getY()<45)effect(p,NIGHT_VISION,270,0);
+        if(a.has(22)&&p.isSprinting())effect(p,SPEED,45,0);
+        if(a.has(23)&&id(w).equals("minecraft:the_nether"))effect(p,FIRE_RESISTANCE,65,0);
+        if(a.has(24)&&p.isSprinting())effect(p,JUMP_BOOST,50,0);
+        if(a.has(25)&&p.fallDistance>3)effect(p,SLOW_FALLING,55,0);
+        if(a.has(26)&&p.getHealth()<=6&&!p.hasStatusEffect(REGENERATION))effect(p,REGENERATION,100,0);
+        if(a.has(27)&&p.getHungerManager().getFoodLevel()<8)effect(p,SATURATION,2,0);
+        if(a.has(28)&&p.getHealth()<=10)effect(p,RESISTANCE,60,0);
+        if(a.has(29)&&echo)effect(p,STRENGTH,60,0);
+        if(a.has(30)&&p.getY()<45)effect(p,HASTE,60,a.has(37)?1:0);
+        int fish=stat(p,Stats.FISH_CAUGHT);Integer old=catches.put(p.getUuid(),fish);
+        if(old!=null&&a.has(38)&&fish>old)give(p,Items.COD,Math.min(64,fish-old));
+        for(int i=0;i<20;i++)if(!a.artifacts.contains(i)&&inventory(p,Relics.items.get(15+i))>0){
+            a.artifacts.add(i);dirty=true;if(a.artifacts.size()==20){a.tokens+=5;d.credit(1000);}
+        }
+    }
+    private void mining(ServerPlayerEntity p,BlockState st){
+        var a=data(p).profile;Campaign c=state.story;
+        if(c.step<50&&Campaign.task(c.step).kind().equals("mine")&&++c.progress>=Campaign.task(c.step).count())advance();
+        if(a.has(31)&&st.isOf(Blocks.STONE)&&random.nextInt(10)==0)give(p,Items.COAL,1);
+        if(a.has(33)&&st.isIn(BlockTags.LOGS)&&random.nextInt(5)==0)give(p,st.getBlock().asItem(),1);
+        if(a.has(34)&&st.isOf(Blocks.GRAVEL)&&random.nextInt(4)==0)give(p,Items.FLINT,1);
+        if(a.has(35)&&st.isIn(BlockTags.IRON_ORES)&&random.nextInt(100)<15)give(p,Items.RAW_IRON,1);
+        if(a.has(36)&&st.isOf(Blocks.DEEPSLATE)&&random.nextInt(20)==0)give(p,Items.QUARTZ,1);
+        if(a.has(39)&&st.isIn(BlockTags.DIAMOND_ORES)&&random.nextInt(100)<15)give(p,Items.DIAMOND,1);
+        if(id(p.getServerWorld()).equals(Sites.RIFT)&&random.nextInt(25)==0)give(p,Relics.items.get(14),1);
+    }
+    private void travel(ServerPlayerEntity p){
+        if(state.story.ending<0)return;
+        ServerWorld dest=server.getOverworld();
+        if(!id(p.getServerWorld()).equals(Sites.RIFT)){
+            dest=server.getWorld(net.minecraft.registry.RegistryKey.of(net.minecraft.registry.RegistryKeys.WORLD,Relics.id("echo")));
+            if(dest==null){notice(p,"error","Измерение недоступно","",0);return;}
+            if(!region(dest).initialized){
+                BlockPos start=new BlockPos(8,Math.max(72,dest.getTopY(Heightmap.Type.WORLD_SURFACE,8,8)+1),8);
+                for(int x=-3;x<=3;x++)for(int z=-3;z<=3;z++)Sites.set(dest,start.add(x,-1,z),Relics.blocks.get(25));
+                initialize(dest,start,false);
+            }
+        }
+        Region r=region(dest);BlockPos anchor=new BlockPos(r.anchorX,r.anchorY,r.anchorZ);
+        for(int h=0;h<dest.getHeight()&&anchor.getY()<dest.getTopY()-2;h++,anchor=anchor.up()){
+            if(dest.getBlockState(anchor).isAir()&&dest.getBlockState(anchor.up()).isAir()&&dest.getBlockState(anchor.down()).isSolidBlock(dest,anchor.down())){
+                p.teleport(dest,anchor.getX()+.5,anchor.getY(),anchor.getZ()+.5,p.getYaw(),0);dirty=true;save();return;
+            }
+        }
+        notice(p,"error","Площадка перехода занята","",0);
+    }
+    public void activate(ServerPlayerEntity p,int i,ItemStack stack){
+        if(p.getItemCooldownManager().isCoolingDown(stack.getItem()))return;
+        if(i>=100){p.sendMessage(Text.literal("§d№"+(i-99)+" §f"+Campaign.NOTES[i-100]),false);return;}
+        if(i>=35&&i<45){
+            int n=i-35;
+            if(!data(p).profile.tech.contains(n)){notice(p,"error","Сначала изучите устройство в архиве","",0);return;}
+            if(n==0){var r=region(p.getServerWorld());notice(p,"quest","Сигналов поблизости: "+Sites.visible(r,8).size(),"",0);}
+            else if(n==9){travel(p);return;}
+            else effect(p,Relics.effects.get(n),500,0);
+        }else{
+            int e=i<35?i-15:i-45;
+            if(e==11||e==17||e==18){
+                for(var mob:p.getServerWorld().getEntitiesByClass(net.minecraft.entity.mob.HostileEntity.class,p.getBoundingBox().expand(12),m->true))
+                    mob.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(Relics.effects.get(e),100,0));
+            }else effect(p,Relics.effects.get(e),i<35?400:600,i<35?0:1);
+            if(i>=45&&!p.isCreative())stack.decrement(1);
+        }
+        p.getItemCooldownManager().set(Relics.items.get(i),i<45?1200:40);
+    }
+    private void research(ServerPlayerEntity p,int n,boolean craft){
+        var a=data(p).profile;
+        if(n<0||n>=10||state.story.step<(n+1)*5||craft!=a.tech.contains(n))return;
+        Item material=craft?Items.IRON_INGOT:Relics.items.get(0);
+        int needed=craft?4:1;
+        if(inventory(p,material)<needed){notice(p,"error","Недостаточно материалов","",0);return;}
+        for(int i=0;i<p.getInventory().size()&&needed>0;i++){
+            ItemStack s=p.getInventory().getStack(i);if(!s.isOf(material))continue;
+            int take=Math.min(needed,s.getCount());s.decrement(take);needed-=take;
+        }
+        if(craft)give(p,Relics.items.get(35+n),1);
+        else{a.tech.add(n);notice(p,"shop","Изучен рецепт", "chunkprogression:device_"+n,0);}
+        dirty=true;save();
     }
 }

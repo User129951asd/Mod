@@ -18,6 +18,7 @@ public final class ChunkProgression implements ModInitializer {
     public static final Logger LOG=LoggerFactory.getLogger("Chunk Progression");
     public static Progression engine;
     @Override public void onInitialize(){
+        Relics.init();
         PayloadTypeRegistry.playC2S().register(Net.Action.ID,Net.Action.CODEC);
         PayloadTypeRegistry.playS2C().register(Net.Snapshot.ID,Net.Snapshot.CODEC);
         PayloadTypeRegistry.playS2C().register(Net.Notice.ID,Net.Notice.CODEC);

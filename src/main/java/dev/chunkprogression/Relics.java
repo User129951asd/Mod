@@ -1,0 +1,53 @@
+package dev.chunkprogression;
+import java.util.*;
+import net.minecraft.item.*;
+import net.minecraft.block.*;
+import net.minecraft.registry.*;
+import net.minecraft.util.*;
+import net.minecraft.entity.effect.*;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.world.World;
+import net.minecraft.text.Text;
+import net.minecraft.entity.effect.StatusEffect;
+import net.minecraft.registry.entry.RegistryEntry;
+
+public final class Relics {
+    public static final List<Item> items=new ArrayList<>();
+    public static final List<Block> blocks=new ArrayList<>();
+    public static final List<RegistryEntry<StatusEffect>> effects=List.of(StatusEffects.SPEED,StatusEffects.HASTE,StatusEffects.JUMP_BOOST,StatusEffects.NIGHT_VISION,StatusEffects.WATER_BREATHING,StatusEffects.REGENERATION,StatusEffects.RESISTANCE,StatusEffects.FIRE_RESISTANCE,StatusEffects.STRENGTH,StatusEffects.SLOW_FALLING,StatusEffects.ABSORPTION,StatusEffects.GLOWING,StatusEffects.DOLPHINS_GRACE,StatusEffects.LUCK,StatusEffects.INVISIBILITY,StatusEffects.HEALTH_BOOST,StatusEffects.SATURATION,StatusEffects.SLOWNESS,StatusEffects.LEVITATION,StatusEffects.CONDUIT_POWER);
+    public static Identifier id(String path){return Identifier.of("chunkprogression",path);}
+    public static String name(int i){return i<15?"material_"+i:i<35?"artifact_"+(i-15):i<45?"device_"+(i-35):i<60?"dose_"+(i-45):i<70?"tool_"+(i-60):i<100?"panel_"+(i-70):"file_"+(i-100);}
+    static class Usable extends Item{
+        final int index;
+        Usable(int i,Settings settings){super(settings);index=i;}
+        @Override public TypedActionResult<ItemStack> use(World w,PlayerEntity player,Hand hand){
+            ItemStack stack=player.getStackInHand(hand);
+            if(player instanceof ServerPlayerEntity p&&ChunkProgression.engine!=null)
+                ChunkProgression.engine.activate(p,index,stack);
+            return TypedActionResult.success(stack,w.isClient);
+        }
+    }
+    public static void init(){
+        for(int i=0;i<150;i++){
+            Item.Settings s=new Item.Settings();
+            Identifier k=id(name(i));Item result;
+            if(i>=70&&i<100){
+                int glow=i%5==0?12:0;
+                Block b=Registry.register(Registries.BLOCK,k,new Block(AbstractBlock.Settings.create().strength(2.5f,6f).luminance(state->glow)));
+                blocks.add(b);result=new BlockItem(b,s);
+            }else if(i>=60&&i<70){
+                ToolMaterial m=i<65?ToolMaterials.DIAMOND:ToolMaterials.NETHERITE;
+                result=switch(i%5){
+                    case 0->new PickaxeItem(m,s.attributeModifiers(MiningToolItem.createAttributeModifiers(m,2,-2.6f)));
+                    case 1->new AxeItem(m,s.attributeModifiers(MiningToolItem.createAttributeModifiers(m,6,-3f)));
+                    case 2->new ShovelItem(m,s.attributeModifiers(MiningToolItem.createAttributeModifiers(m,2,-2.8f)));
+                    case 3->new HoeItem(m,s.attributeModifiers(MiningToolItem.createAttributeModifiers(m,1,0)));
+                    default->new SwordItem(m,s.attributeModifiers(SwordItem.createAttributeModifiers(m,4,-2.3f)));
+                };
+            }else if(i<15)result=new Item(s);
+            else result=new Usable(i,s.maxCount(i<45?1:16).rarity(i<35?Rarity.EPIC:Rarity.UNCOMMON));
+            items.add(Registry.register(Registries.ITEM,k,result));
+        }
+    }
+}

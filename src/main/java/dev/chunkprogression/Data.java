@@ -5,13 +5,15 @@ import java.util.*;
 /** Persistent server state; serialized without Minecraft runtime objects. */
 public final class Data {
     public int version = 2;
+    public boolean legacy;
+    public Campaign story=new Campaign();
     public long day = Long.MIN_VALUE;
     public Map<String, Player> players = new HashMap<>();
     public Map<String, Region> worlds = new HashMap<>();
 
     public static final class Config {
         public int balanceVersion = 0;
-        public int firstChunkCost = 250, chunkCostIncrement = 14, maxChunkCost = 2500;
+        public int firstChunkCost = 100, chunkCostIncrement = 5, maxChunkCost = 2500;
         public int baseXp = 80, xpIncrement = 12;
         public int dailyXp = 20, dailyCoins = 15;
         public int mainXp = 15, mainCoins = 15;
@@ -21,9 +23,9 @@ public final class Data {
         public int maxOfflineDays = 1;
         /** Existing custom values stay intact; only the stock alpha.2 defaults are migrated. */
         public boolean migrateBalance() {
-            if(balanceVersion>=2)return false;
-            if(firstChunkCost==90)firstChunkCost=250;
-            if(chunkCostIncrement==8||chunkCostIncrement==22)chunkCostIncrement=14;
+            if(balanceVersion>=3)return false;
+            if(firstChunkCost==90||firstChunkCost==250)firstChunkCost=100;
+            if(chunkCostIncrement==8||chunkCostIncrement==22||chunkCostIncrement==14)chunkCostIncrement=5;
             if(baseXp==100)baseXp=80;
             if(xpIncrement==35)xpIncrement=12;
             if(dailyXp==35)dailyXp=20;
@@ -31,7 +33,7 @@ public final class Data {
             if(mainXp==100)mainXp=15;
             if(mainCoins==90)mainCoins=15;
             if(Arrays.equals(rarityWeights,new int[]{60,25,12,3}))rarityWeights=new int[]{780,180,35,5};
-            balanceVersion=2;return true;
+            balanceVersion=3;return true;
         }
         public int[] weights(){
             int[] a=rarityWeights;
@@ -47,6 +49,7 @@ public final class Data {
     }
 
     public static final class Player {
+        public Campaign.Profile profile=new Campaign.Profile();
         public int level=1, xp=0, rolls=1, main=0;
         public long coins=0, sneakCount=0;
         public int pinnedDailies=0;
@@ -58,13 +61,13 @@ public final class Data {
         public long day = Long.MIN_VALUE;
         public boolean starterGiven=false;
         public int awardXp(int amount, Config cfg) {
-            if (amount <= 0 || level >= 100) return 0;
+            if (amount <= 0 || level >= (profile.unbound?Integer.MAX_VALUE:100)) return 0;
             long pool=(long)xp+amount;
             int gained=0;
-            while(level<100 && pool>=cfg.xpRequired(level)) {
+            while(level<(profile.unbound?Integer.MAX_VALUE:100) && pool>=cfg.xpRequired(level)) {
                 pool-=cfg.xpRequired(level); level++; gained++;
             }
-            xp=level>=100?0:(int)pool;
+            xp=level>=100&&!profile.unbound?0:(int)pool;
             return gained;
         }
         public boolean purchaseRoll(Config cfg){
@@ -125,6 +128,13 @@ public final class Data {
         public Map<String, NaturalChunk> open = new LinkedHashMap<>();
         public Map<String, Long> totals = new HashMap<>();
         public Map<String, Funding> funds = new HashMap<>();
+        public List<String> pending=new ArrayList<>();
+        public String buyer="";
+        public int reservedTokens;
+        public long reservedPrice;
+        public Map<String,Integer> markers=new HashMap<>(), sites=new HashMap<>();
+        public Set<String> surveyed=new HashSet<>(), visited=new HashSet<>();
+        public Map<String,Integer> heights=new HashMap<>();
         public int anchorX,anchorY,anchorZ;
         public boolean initialized;
         public boolean isOpen(int x,int z) {return open.containsKey(key(x,z));}

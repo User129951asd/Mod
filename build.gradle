@@ -2,7 +2,7 @@ plugins {
     id 'fabric-loom' version '1.7.4'
     id 'maven-publish'
 }
-version = '0.2.0-alpha.1'
+version = '0.3.0-alpha.1'
 group = 'dev.chunkprogression'
 base { archivesName = 'chunk-progression' }
 repositories { mavenCentral() }
@@ -22,3 +22,7 @@ processResources {
 java { toolchain.languageVersion = JavaLanguageVersion.of(21); withSourcesJar() }
 tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }
 test { useJUnitPlatform() }
+
+processResources {
+    from(zipTree('rift-resources.zip')) { exclude '**/lang/*.json' }
+}

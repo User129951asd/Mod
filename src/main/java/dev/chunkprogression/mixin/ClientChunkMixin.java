@@ -15,9 +15,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ChunkRendererRegion.class)
 public abstract class ClientChunkMixin {
-    @Inject(method="getBlockState",at=@At("HEAD"),cancellable=true)
+    @Inject(method="getBlockState",at=@At("RETURN"),cancellable=true)
     private void progression$void(BlockPos pos,CallbackInfoReturnable<BlockState> ci){
-        if(ProgressionClient.hidden(pos))ci.setReturnValue(Blocks.AIR.getDefaultState());
+        if(ProgressionClient.hidden(pos)&&!ci.getReturnValue().isAir())ci.setReturnValue(ci.getReturnValue().isOpaque()?Blocks.BLACK_STAINED_GLASS.getDefaultState():Blocks.AIR.getDefaultState());
     }
     @Inject(method="getFluidState",at=@At("HEAD"),cancellable=true)
     private void progression$fluid(BlockPos pos,CallbackInfoReturnable<FluidState> ci){

@@ -1,6 +1,8 @@
 package dev.chunkprogression.client;
 
 import dev.chunkprogression.Catalog;
+import dev.chunkprogression.Campaign;
+import dev.chunkprogression.Territory;
 import dev.chunkprogression.Data;
 import dev.chunkprogression.Net;
 import net.minecraft.client.gui.DrawContext;
@@ -14,12 +16,13 @@ import java.util.function.IntConsumer;
 /** A centered, responsive cosmic menu. Coordinates are in an independent logical design space. */
 public final class ProgressionScreen extends Screen {
     private static final int W=540,H=316,L=143,T=12,CW=W-L-10,CH=H-T-10,B=H-12;
-    private static final int DAILY=0,MAIN=1,SHOP=2,ROLL=3,MAP=4,ADMIN=5;
-    private static final int PANEL=0xa8141123,CARD=0xed241e36,ACCENT=0xffa78bfa,TEXT=0xfff6f0ff,MUTED=0xffc2b6d9,LOCKED=0xff88809c,GOLD=0xffe9c98a,GREEN=0xff86dbbb;
-    private static final String[] TABS={"Ежедневные","Главные","Магазин","Крутки","Территория","Разработчик"};
+    private static final int DAILY=0,MAIN=1,SHOP=2,ROLL=3,MAP=4,STORY=5,SKILLS=6,ARCHIVE=7,ADMIN=8;
+    private static final int PANEL=0xa8141123,CARD=0xe41c1f39,ACCENT=0xffa394ff,TEXT=0xfff6f0ff,MUTED=0xffc2b6d9,LOCKED=0xff88809c,GOLD=0xffe9c98a,GREEN=0xff70e2d1;
+    private static final String[] TABS={"Ежедневные","Главные","Магазин","Крутки","Территория","Сюжет","Навыки","Архив","Разработчик"};
     private static final Identifier NEBULA=Identifier.of("chunkprogression","textures/gui/nebula.png");
     private static final Identifier CONTAINER=Identifier.of("chunkprogression","textures/gui/container_closed.png");
     private static final class Memory {
+        int branch,node,book,page;final LinkedHashSet<String> selection=new LinkedHashSet<>();
         int tab=DAILY,mainScroll=0,section=0,statsScroll=0,changeScroll=0,adminScroll=0;
         final int[] shopScroll=new int[5];
         boolean stats,changelog,showLocked,mapInit,selected;
@@ -68,7 +71,7 @@ public final class ProgressionScreen extends Screen {
         float target=enabled&&inside(mx,my,x,y,w,h)?1:0;
         float a=hover.getOrDefault(id,0f)+(target-hover.getOrDefault(id,0f))*.24f;hover.put(id,a);
         long p=System.currentTimeMillis()-press.getOrDefault(id,0L);
-        int base=active?0xee503a7a:0xd62d2543,highlight=0xff6c51a0;
+        int base=active?0xf047397b:0xc521213b,highlight=0xff6c51a0;
         int col=enabled?mix(base,highlight,a):0xa6231d30;
         if(p<125)col=mix(col,ACCENT,(125-p)/210f);
         c.fillGradient(x,y,x+w,y+h,col,mix(col,0xff100c22,.17f));
@@ -104,11 +107,11 @@ public final class ProgressionScreen extends Screen {
             profile(c,v);
         }else text(c,"Подключение...",16,24,MUTED,L-28);
         int y=84;
-        int tabs=v!=null&&v.admin?6:5;
+        int tabs=v!=null&&v.admin?9:8;
         for(int i=0;i<tabs;i++){
             int tab=i;boolean shopLocked=i==SHOP&&(v==null||v.level<Catalog.SHOP_LEVEL);
             String label=shopLocked?"Магазин · ур. 15":TABS[i];
-            button(c,"tab"+i,label,14,y+i*31,L-26,26,mx,my,!shopLocked,!m.changelog&&m.tab==i,()->{m.tab=tab;m.changelog=false;});
+            button(c,"tab"+i,label,14,y+i*22,L-26,20,mx,my,!shopLocked,!m.changelog&&m.tab==i,()->{m.tab=tab;m.changelog=false;});
         }
         button(c,"changes","Ченджлог",14,H-31,L-26,17,mx,my,true,m.changelog,()->m.changelog=!m.changelog);
         if(v==null)text(c,"Ожидание данных сервера...",L+9,T+14,MUTED,CW-18);
@@ -119,6 +122,9 @@ public final class ProgressionScreen extends Screen {
             case SHOP->shop(c,v,mx,my);
             case ROLL->roll(c,v,mx,my);
             case MAP->territory(c,v,mx,my);
+            case STORY->story(c,v,mx,my);
+            case SKILLS->skills(c,v,mx,my);
+            case ARCHIVE->archive(c,v,mx,my);
             case ADMIN->admin(c,v,mx,my);
             default->m.tab=DAILY;
         }
@@ -128,8 +134,8 @@ public final class ProgressionScreen extends Screen {
     private void profile(DrawContext c,Net.View v){
         card(c,14,14,L-26,63,ACCENT);
         text(c,"Уровень "+v.level,22,22,TEXT,L-42);
-        bar(c,22,36,L-43,6,v.level>=100?1:v.xp,v.level>=100?1:v.xpRequired,ACCENT);
-        text(c,v.level>=100?"MAX":v.xp+" / "+v.xpRequired+" XP",22,46,MUTED,L-42);
+        bar(c,22,36,L-43,6,v.level>=100&&!v.profile.unbound?1:v.xp,v.level>=100&&!v.profile.unbound?1:v.xpRequired,ACCENT);
+        text(c,v.level>=100&&!v.profile.unbound?"MAX":v.xp+" / "+v.xpRequired+" XP",22,46,MUTED,L-42);
         text(c,"◇ "+v.coins+" КС",22,61,GOLD,L-42);
     }
     private void heading(DrawContext c,String heading,String sub){
@@ -298,10 +304,12 @@ public final class ProgressionScreen extends Screen {
         Set<String> open=new HashSet<>(v.open.getOrDefault(v.dimension,List.of()));
         Map<String,Net.FundView> funds=v.funds.getOrDefault(v.dimension,Map.of());
         if(!m.mapInit||!m.dimension.equals(v.dimension)){
-            m.mapCenterX=v.playerX+.5;m.mapCenterZ=v.playerZ+.5;m.mapInit=true;m.dimension=v.dimension;m.selected=false;
+            m.mapCenterX=v.playerX+.5;m.mapCenterZ=v.playerZ+.5;m.mapInit=true;m.dimension=v.dimension;m.selected=false;m.selection.clear();
         }
-        if(m.selected&&(open.contains(Data.key(m.selX,m.selZ))||!adjacent(open,m.selX,m.selZ)))m.selected=false;
-        heading(c,"Территория",v.dimension.replace("minecraft:","")+"   ·   Открыто: "+open.size());
+        m.selection.removeAll(open);m.selected=!m.selection.isEmpty();
+        if(m.selected){int[] first=Data.coords(m.selection.iterator().next());m.selX=first[0];m.selZ=first[1];}
+        Set<String> linked=new HashSet<>(open);linked.addAll(m.selection);
+        heading(c,"Территория","Открыто: "+open.size()+"    ·    Жетоны: "+v.profile.tokens+"    ·    Выберите соседние клетки");
         mapX=L+9;mapY=T+41;mapW=CW-18;mapH=m.selected?CH-112:CH-52;mapEnabled=true;
         c.fill(mapX,mapY,mapX+mapW,mapY+mapH,0xf00c0917);
         int cell=m.cell,midX=mapX+mapW/2,midZ=mapY+mapH/2;
@@ -310,19 +318,34 @@ public final class ProgressionScreen extends Screen {
         scissor(c,mapX,mapY,mapW,mapH);
         for(int az=minZ;az<=maxZ;az++)for(int ax=minX;ax<=maxX;ax++){
             int px=(int)Math.floor(midX+(ax-m.mapCenterX)*cell),py=(int)Math.floor(midZ+(az-m.mapCenterZ)*cell);
-            String k=Data.key(ax,az);boolean isOpen=open.contains(k),edge=!isOpen&&adjacent(open,ax,az),focused=m.selected&&m.selX==ax&&m.selZ==az;
-            int base=isOpen?0xff34685e:edge?0xff503675:0xff1b172a;
+            String k=Data.key(ax,az);boolean isOpen=open.contains(k),edge=!isOpen&&adjacent(linked,ax,az),focused=m.selection.contains(k);
+            int base=focused?0xff8b63bd:isOpen?0xff34685e:edge?0xff503675:0xff1b172a;
             if(edge&&inside(mx,my,px,py,cell,cell)&&inside(mx,my,mapX,mapY,mapW,mapH))base=0xff8a65c1;
+            if(isOpen&&v.dimension.equals("chunkprogression:echo")&&dev.chunkprogression.Sites.unstable(ax,az))base=0xff913764;
             if(focused)c.fill(px-1,py-1,px+cell,py+cell,0xffead4ff);
             c.fillGradient(px,py,px+cell-1,py+cell-1,base,mix(base,0xff100b18,.2f));
             if(edge)c.fill(px,py,px+cell-1,py+1,0xff9e80d8);
+            if(v.markers.containsKey(k))centered(c,"?",px+cell/2,py+cell/2-4,new int[]{0xffd0ccda,0xff6abaff,0xffcc84ff,0xffffc55c,0xffff6279}[v.markers.get(k)],cell);
+            if(v.sites.containsKey(k))centered(c,"◆",px+cell/2,py+cell/2-4,GOLD,cell);
             if(ax==v.playerX&&az==v.playerZ)c.fill(px+cell/2-3,py+cell/2-3,px+cell/2+3,py+cell/2+3,TEXT);
             if(funds.containsKey(k)){Net.FundView f=funds.get(k);bar(c,px+2,py+cell-4,cell-5,2,f.paid(),f.cost(),GOLD);}
         }
         c.disableScissor();
         c.fill(mapX,mapY,mapX+mapW,mapY+1,0xff7c609f);
+        if(v.pending>0){m.selection.clear();text(c,"Осталось открыть: "+v.pending,mapX,mapY+mapH+3,GOLD,mapW);return;}
         if(!m.selected)return;
-        Net.FundView f=funds.get(Data.key(m.selX,m.selZ));long cost=f==null?v.nextCost:f.cost(),paid=f==null?0:f.paid(),remaining=Math.max(0,cost-paid);
+        int count=m.selection.size(),tokens=Math.min(count,v.profile.tokens);
+        long price=Territory.quote(v.nextCost,v.increment,v.cap,count,tokens,v.profile.landBonus());
+        if(count>1||(!funds.containsKey(m.selection.iterator().next())&&tokens>0)){
+            boolean valid=!Territory.order(open,m.selection).isEmpty()&&Collections.disjoint(funds.keySet(),m.selection);
+            int yy=mapY+mapH+7;
+            text(c,valid?"Чанков: "+count+"   ·   Скидка "+Territory.discount(count-tokens)+"%   ·   Жетоны: "+tokens:"Выберите связанную область без начатых взносов",mapX,yy+6,GOLD,mapW);
+            button(c,"payBatch","Открыть за "+price+" КС",mapX,yy+24,mapW-95,27,mx,my,valid&&v.coins>=price,true,()->{
+                Net.Request req=new Net.Request("batch");req.cells=List.copyOf(m.selection);req.dimension=v.dimension;req.quote=price;req.amount=tokens;ProgressionClient.request(req);
+            });
+            button(c,"resetBatch","Сбросить",mapX+mapW-90,yy+24,90,27,mx,my,true,false,m.selection::clear);return;
+        }
+        Net.FundView f=funds.get(Data.key(m.selX,m.selZ));long cost=f==null?price:f.cost(),paid=f==null?0:f.paid(),remaining=Math.max(0,cost-paid);
         int y=mapY+mapH+7;card(c,mapX,y,mapW,59,ACCENT);
         text(c,"Чанк "+m.selX+", "+m.selZ+"  ·  "+paid+" / "+cost+" КС",mapX+7,y+5,TEXT,mapW-14);
         bar(c,mapX+7,y+17,mapW-14,4,paid,cost,GOLD);
@@ -336,7 +359,10 @@ public final class ProgressionScreen extends Screen {
         button(c,"fundPartial","Внести",mapX+mapW-61,y+28,54,24,mx,my,sliderMax>0,false,()->fund(v,false,m.amount));
     }
     private void fund(Net.View v,boolean full,int amount){
-        Net.Request r=new Net.Request(full?"contribute_full":"contribute");r.dimension=v.dimension;r.x=m.selX;r.z=m.selZ;r.amount=amount;ProgressionClient.request(r);
+        Net.Request r=new Net.Request(full?"contribute_full":"contribute");r.dimension=v.dimension;r.x=m.selX;r.z=m.selZ;r.amount=amount;
+        var f=v.funds.getOrDefault(v.dimension,Map.of()).get(Data.key(r.x,r.z));
+        r.quote=f==null?Territory.quote(v.nextCost,v.increment,v.cap,1,0,v.profile.landBonus()):f.cost()-f.paid();
+        ProgressionClient.request(r);
     }
     private void admin(DrawContext c,Net.View v,int mx,int my){
         heading(c,"Разработчик","Доступ только для оператора");
@@ -416,8 +442,12 @@ public final class ProgressionScreen extends Screen {
                 if(v!=null&&travel<=2&&inside(x,y,mapX,mapY,mapW,mapH)){
                     int cx=(int)Math.floor(m.mapCenterX+(x-mapX-mapW/2.0)/m.cell),cz=(int)Math.floor(m.mapCenterZ+(y-mapY-mapH/2.0)/m.cell);
                     Set<String> open=new HashSet<>(v.open.getOrDefault(v.dimension,List.of()));
-                    if(!open.contains(Data.key(cx,cz))&&adjacent(open,cx,cz)){m.selected=true;m.selX=cx;m.selZ=cz;m.amount=10;ProgressionClient.click();}
-                    else m.selected=false;
+                    String k=Data.key(cx,cz);
+                    if(!m.selection.remove(k)){
+                        if(open.contains(k))m.selection.clear();
+                        else if(m.selection.size()<128&&(adjacent(open,cx,cz)||adjacent(m.selection,cx,cz)))m.selection.add(k);
+                    }
+                    m.selected=!m.selection.isEmpty();m.amount=10;ProgressionClient.click();
                 }
                 return true;
             }
@@ -428,6 +458,7 @@ public final class ProgressionScreen extends Screen {
         double x=lx(mouseX),y=ly(mouseY);if(!inside(x,y,L,0,CW,H))return super.mouseScrolled(mouseX,mouseY,horizontal,vertical);
         int delta=vertical>0?-1:vertical<0?1:0;
         if(m.changelog)m.changeScroll=Math.max(0,m.changeScroll+delta);
+        else if(m.tab==ARCHIVE)m.page+=delta;
         else if(m.tab==MAIN)m.mainScroll=Math.max(0,m.mainScroll+delta);
         else if(m.tab==SHOP)m.shopScroll[m.section]=Math.max(0,m.shopScroll[m.section]+delta);
         else if(m.tab==ROLL&&m.stats)m.statsScroll=Math.max(0,m.statsScroll+delta);
@@ -437,5 +468,94 @@ public final class ProgressionScreen extends Screen {
             m.mapCenterX=beforeX-(x-mapX-mapW/2.0)/m.cell;m.mapCenterZ=beforeZ-(y-mapY-mapH/2.0)/m.cell;
         }else return super.mouseScrolled(mouseX,mouseY,horizontal,vertical);
         return true;
+    }
+    private void action(String name,int index,int value){
+        Net.Request r=new Net.Request(name);r.index=index;r.amount=value;ProgressionClient.request(r);
+    }
+    private int paragraph(DrawContext c,String s,int x,int y,int w,int color){
+        for(OrderedText line:textRenderer.wrapLines(Text.literal(s),w)){c.drawTextWithShadow(textRenderer,line,x,y,color);y+=13;}return y;
+    }
+    private void story(DrawContext c,Net.View v,int mx,int my){
+        int x=L+10,w=CW-20;
+        if(v.legacy){heading(c,"Сюжет","Для новой кампании создайте новый мир.");return;}
+        if(v.step>=50){
+            heading(c,"Эхо · "+Campaign.END[v.ending],"Кампания завершена   /   рост уровня без ограничения");
+            card(c,x,59,w,89,ACCENT);paragraph(c,Campaign.EPILOGUE[v.ending],x+11,73,w-22,TEXT);
+            text(c,"Полевые замеры   ·   "+v.profile.contractProgress+" / "+(3+v.profile.contracts%5),x,167,GOLD,w);
+            paragraph(c,"В розовых чанках Эха выбросы вдвое чаще. За серию замеров вы получите жетоны, кристаллы, 300 XP и 180 КС.",x,187,w,MUTED);
+            button(c,"echo",v.dimension.equals("chunkprogression:echo")?"Вернуться домой":"Перейти в Эхо",x,254,w,31,mx,my,true,true,()->action("travel",0,0));return;
+        }
+        int chapter=v.step/5;Campaign.Task task=Campaign.task(v.step);
+        heading(c,(chapter+1)+" / 10   "+Campaign.CHAPTER[chapter],"Общая кампания    ·    "+v.step+" / 50    ·    "+v.online+" в сети");
+        bar(c,x,52,w,3,v.step,50,ACCENT);
+        card(c,x,66,w,74,ACCENT);
+        paragraph(c,v.step==0?"На востоке от места появления слышен гул. Откройте соседний чанк и подойдите к монолиту.":task.text(),x+10,79,w-20,TEXT);
+        if(task.kind().equals("vote")){
+            text(c,"Нужно большинство · голос можно изменить",x,151,GOLD,w);
+            String[] options=Campaign.CHOICE[chapter/2].split("\\|");
+            for(int i=0;i<3;i++){int n=i;
+                button(c,"vote"+i,options[i]+"   ·   "+new String[]{"+2 жетона","+250 КС","+1 крутка"}[i]+"   ·   "+v.votes[i],x,170+i*32,w,27,mx,my,true,false,()->action("story",v.step,n));
+            }
+            text(c,v.voted?"Ваш голос принят":"Выберите ответ",x,276,MUTED,w);return;
+        }
+        String goal=switch(task.kind()){
+            case "site"->"Исследуйте место: "+Campaign.SITE[Integer.parseInt(task.target())];
+            case "mine"->"Добудьте природные блоки";
+            default->"Передайте: "+ProgressionClient.itemName("minecraft:"+task.target());
+        };
+        text(c,goal,x,158,TEXT,w);
+        text(c,v.progress+" / "+task.count()+"   ·   +"+((v.step+1)%5==0?2:1)+" очк. навыков",x,178,MUTED,w);
+        bar(c,x,196,w,5,v.progress,task.count(),GREEN);
+        if(task.kind().equals("give")){
+            c.drawItem(ProgressionClient.stack("minecraft:"+task.target()),x,224);
+            button(c,"submit","Передать из инвентаря",x+24,219,w-24,27,mx,my,true,true,()->action("story",v.step,0));
+        }else paragraph(c,task.kind().equals("site")?"Ищите знаки вопроса вблизи стартовой территории. Уже посещённые места учитываются автоматически.":"Учитывается добыча всей команды после начала задания.",x,218,w,MUTED);
+        text(c,"За главу · жетон открытия и дополнительное очко",x,280,GOLD,w);
+    }
+    private void skills(DrawContext c,Net.View v,int mx,int my){
+        var a=v.profile;int x=L+11,w=CW-22;
+        heading(c,"Древо навыков","Свободно очков: "+a.points(v.step)+"   ·   Изучено "+a.skills.size()+" / 60");
+        for(int b=0;b<6;b++){
+            int y=60+27*b;
+            text(c,Campaign.BRANCH[b],x,y+6,m.branch==b?GOLD:MUTED,64);
+            c.fill(x+69,y+10,x+w-15,y+12,0xff4c405d);
+            for(int i=0;i<10;i++){
+                int n=b*10+i,xx=x+68+i*30;
+                boolean have=a.has(n),ready=i==0||a.has(n-1);
+                button(c,"node"+n,have?"✓":""+(i+1),xx,y,24,21,mx,my,true,m.node==n,()->{m.node=n;m.branch=n/10;});
+                c.fill(xx,y+19,xx+24,y+21,have?GREEN:ready?GOLD:LOCKED);
+            }
+        }
+        int n=m.node;boolean have=a.has(n),ready=n%10==0||a.has(n-1);
+        card(c,x,228,w,68,have?GREEN:ACCENT);
+        text(c,Campaign.SKILLS[n],x+9,238,TEXT,w-17);
+        text(c,have?"Изучено":ready?"Цена 1 очко · без сброса":"Нужен предыдущий навык",x+9,269,MUTED,218);
+        button(c,"learn","Изучить",x+w-119,260,109,25,mx,my,!have&&ready&&a.points(v.step)>0,false,()->action("skill",n,0));
+    }
+    private void archive(DrawContext c,Net.View v,int mx,int my){
+        int x=L+10,w=CW-20;var a=v.profile;
+        heading(c,"Архив","Записи, полевые находки и мастерская");
+        String[] tabs={"Записи","Места","Реликвии","Явления","Техника"};
+        for(int i=0;i<5;i++){int n=i;button(c,"archive"+n,tabs[i],x+i*73,52,70,21,mx,my,true,m.book==i,()->{m.book=n;m.page=0;});}
+        int size=new int[]{50,20,20,15,10}[m.book];int n=m.page=Math.max(0,Math.min(size-1,m.page));
+        boolean known=switch(m.book){case 0->v.archive.contains(n);case 1->v.discovered.contains(n);case 2->a.artifacts.contains(n);case 3->a.phenomena.contains(n);default->true;};
+        int found=switch(m.book){case 0->v.archive.size();case 1->v.discovered.size();case 2->a.artifacts.size();case 3->a.phenomena.size();default->a.tech.size();};
+        card(c,x,86,w,158,known?ACCENT:LOCKED);
+        text(c,tabs[m.book]+"   "+(n+1)+" / "+size+"    ·    Собрано "+found,x+10,98,GOLD,w-18);
+        String content=!known?"Запись не обнаружена":switch(m.book){
+            case 0->Campaign.NOTES[n];
+            case 1->Campaign.SITE[n]+" · исследовано группой";
+            case 2->ProgressionClient.itemName("chunkprogression:artifact_"+n)+" · используйте правой кнопкой мыши. Перезарядка 60 секунд.";
+            case 3->Campaign.ANOM[n]+" · зарегистрировано";
+            default->ProgressionClient.itemName("chunkprogression:device_"+n)+" · доступно после главы "+(n+1);
+        };
+        paragraph(c,content,x+11,121,w-22,TEXT);
+        if(m.book==4){
+            boolean learned=a.tech.contains(n);
+            button(c,"tech",learned?"Собрать за 4 железных слитка":"Изучить за 1 осколок контура",x+10,193,w-20,30,mx,my,v.step>=(n+1)*5,false,()->action(learned?"assemble":"research",n,0));
+        }else text(c,new String[]{"За главу выдаётся жетон","Полная коллекция · 5 жетонов","За комплект · 5 жетонов и 1000 КС","За комплект · 3 жетона и 500 КС"}[m.book],x+11,217,MUTED,w-22);
+        button(c,"prev","‹ Назад",x,257,110,25,mx,my,n>0,false,()->m.page--);
+        button(c,"forward","Далее ›",x+w-110,257,110,25,mx,my,n<size-1,false,()->m.page++);
+        centered(c,"Колесо мыши",x+w/2,266,MUTED,110);
     }
 }

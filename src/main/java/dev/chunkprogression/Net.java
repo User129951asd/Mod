@@ -26,6 +26,7 @@ public final class Net {
     public static final class Request {
         public String type="", dimension="", item="";
         public int x,z,index,amount;
+        public List<String> cells=List.of();public long quote;
         public Request(){}
         public Request(String type){this.type=type;}
     }
@@ -38,6 +39,8 @@ public final class Net {
         public int[] rarityWeights={780,180,35,5},blockPools={0,0,0,0},itemPools={0,0,0,0};
         public Map<String,Data.RollRecord> rollHistory=Map.of();
         public boolean admin;
+        public int pending;public boolean legacy;public Campaign.Profile profile; public int step,ending,progress,online,votes[],route[];public boolean voted;
+        public Map<String,Integer> markers,sites; public int increment,cap;public Set<Integer> archive,discovered;
         public Data.Quest active;
         public List<Data.Quest> daily=List.of();
         public List<Catalog.Offer> shop=List.of();

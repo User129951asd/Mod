@@ -56,7 +56,7 @@ class ProgressionModelTest {
         p.active=new Quest("walk","",250,181,150);
         state.players.put("p",p);Region r=new Region();r.open.put("0,0",new NaturalChunk());r.funds.put("1,0",new Funding(98));state.worlds.put("minecraft:overworld",r);
         Config c=new Config();c.firstChunkCost=90;c.chunkCostIncrement=8;c.baseXp=100;c.xpIncrement=35;c.rarityWeights=new int[]{60,25,12,3};
-        int oldBase=c.baseXp,oldInc=c.xpIncrement;assertTrue(c.migrateBalance());assertEquals(250,c.cost(1));assertTrue(state.migrate(c,oldBase,oldInc));
+        int oldBase=c.baseXp,oldInc=c.xpIncrement;assertTrue(c.migrateBalance());assertEquals(100,c.cost(1));assertTrue(state.migrate(c,oldBase,oldInc));
         assertEquals(2,state.version);assertEquals(15,p.level);assertEquals(1234,p.coins);assertEquals(6,p.rolls);assertEquals(9,p.main);
         assertEquals("craft",p.active.kind);assertEquals(0,p.active.progress);assertEquals(1,r.open.size());assertEquals(98,r.funds.get("1,0").cost);
         assertTrue(p.xp<c.xpRequired(p.level));assertFalse(state.migrate(c,oldBase,oldInc));assertFalse(c.migrateBalance());
@@ -72,7 +72,7 @@ class ProgressionModelTest {
         assertTrue(corner.hitZ());assertTrue(Boundary.allowed(r,15.65+corner.dx(),15.65+corner.dz(),.12));
     }
     @Test void newBalanceAndEarlyQuests(){
-        Config c=new Config();assertEquals(250,c.cost(1));assertEquals(500,c.spinPrice());
+        Config c=new Config();assertEquals(100,c.cost(1));assertEquals(500,c.spinPrice());
         assertArrayEquals(new int[]{780,180,35,5},c.weights());
         assertEquals(new Catalog.Spec("sprint","",50),Catalog.MAIN.get(0));
         assertEquals(new Catalog.Spec("jump","",20),Catalog.MAIN.get(1));

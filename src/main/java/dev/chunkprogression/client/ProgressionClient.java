@@ -48,6 +48,7 @@ public final class ProgressionClient implements ClientModInitializer {
     public static final int[] RARITY={0xffa1a8c6,0xff59aaff,0xffb271ff,0xffffce6b};
     public static final String[] RARITY_NAMES={"Обычная","Редкая","Эпическая","Легендарная"};
     @Override public void onInitializeClient(){
+        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(Veil::draw);
         key=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chunkprogression.menu",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_G,"category.chunkprogression"));
         ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
             view=null;opened=Map.of();renderDimension="";queue.clear();toast=level=roll=null;rollStrip=List.of();rollRequestedAt=0;
@@ -68,6 +69,7 @@ public final class ProgressionClient implements ClientModInitializer {
             try{receive(GSON.fromJson(payload.json(),Net.Message.class));}catch(RuntimeException e){dev.chunkprogression.ChunkProgression.LOG.warn("Invalid notice",e);}
         }));
         ClientTickEvents.END_CLIENT_TICK.register(client->{
+            Veil.tick(client);
             String dim=client.world==null?"":client.world.getRegistryKey().getValue().toString();
             if(!dim.equals(renderDimension)){
                 renderDimension=dim;if(client.world!=null&&view!=null)client.worldRenderer.reload();
@@ -101,6 +103,7 @@ public final class ProgressionClient implements ClientModInitializer {
         if(m==null)return;
         long now=System.currentTimeMillis();MinecraftClient c=MinecraftClient.getInstance();
         switch(m.type()){
+            case "anomaly" -> {Veil.glitch=now;Veil.sound("static",.34f);queue.addLast(m);}
             case "admin" -> c.setScreen(new ProgressionScreen(true));
             case "level" -> {level=m;levelAt=now;chime(.85f+.16f*m.rarity(),.42f);}
             case "roll" -> {
@@ -141,7 +144,7 @@ public final class ProgressionClient implements ClientModInitializer {
         boolean blocks="block".equals(result.text());
         List<List<RollCard>> pools=List.of(new ArrayList<>(),new ArrayList<>(),new ArrayList<>(),new ArrayList<>());
         for(Item item:Registries.ITEM){
-            if(item==Items.AIR||blocks!=(item instanceof BlockItem))continue;
+            if(dev.chunkprogression.Relics.items.indexOf(item)>=100||item==Items.AIR||blocks!=(item instanceof BlockItem))continue;
             Identifier id=Registries.ITEM.getId(item);if(!Catalog.rewardIdAllowed(id.getPath()))continue;
             int vanilla=switch(item.getDefaultStack().getRarity()){case COMMON->0;case UNCOMMON->1;case RARE->2;case EPIC->3;};
             int rarity=Catalog.rewardTier(id.getPath(),vanilla);pools.get(rarity).add(new RollCard(id.toString(),rarity));
@@ -211,6 +214,7 @@ public final class ProgressionClient implements ClientModInitializer {
         MinecraftClient c=MinecraftClient.getInstance();if(c.player==null)return;
         int width=ctx.getScaledWindowWidth(),height=ctx.getScaledWindowHeight();long now=System.currentTimeMillis();
         int pinnedBottom=8;
+        if(now-Veil.glitch<650){for(int i=0;i<7;i++){int y=(int)((i*87+now/8)%height);ctx.fill(0,y,width,y+2,0x408175dc);}}
         Net.View v=view;
         if(c.currentScreen==null&&v!=null){
             int pw=Math.max(100,Math.min(205,width/2-10)),px=width-pw-8;
