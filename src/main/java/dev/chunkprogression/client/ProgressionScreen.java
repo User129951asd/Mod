@@ -545,9 +545,9 @@ public final class ProgressionScreen extends Screen {
         String content=!known?"Запись не обнаружена":switch(m.book){
             case 0->Campaign.NOTES[n];
             case 1->Campaign.SITE[n]+" · исследовано группой";
-            case 2->ProgressionClient.itemName("chunkprogression:artifact_"+n)+" · используйте правой кнопкой мыши. Перезарядка 60 секунд.";
+            case 2->ProgressionClient.itemName("chunkprogression:artifact_"+n)+" · "+dev.chunkprogression.Relics.describe(15+n)+" · ПКМ";
             case 3->Campaign.ANOM[n]+" · зарегистрировано";
-            default->ProgressionClient.itemName("chunkprogression:device_"+n)+" · доступно после главы "+(n+1);
+            default->ProgressionClient.itemName("chunkprogression:device_"+n)+" · доступно после главы "+(n+1)+" · "+dev.chunkprogression.Relics.describe(35+n);
         };
         paragraph(c,content,x+11,121,w-22,TEXT);
         if(m.book==4){

@@ -1,4 +1,4 @@
-# Chunk Progression 0.3.0-alpha.1
+# Chunk Progression 0.3.0-alpha.2
 
 [Сборки](https://github.com/User129951asd/Mod/releases) · [История версий](CHANGELOG.md)
 

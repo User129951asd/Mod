@@ -18,9 +18,19 @@ public final class Relics {
     public static final List<RegistryEntry<StatusEffect>> effects=List.of(StatusEffects.SPEED,StatusEffects.HASTE,StatusEffects.JUMP_BOOST,StatusEffects.NIGHT_VISION,StatusEffects.WATER_BREATHING,StatusEffects.REGENERATION,StatusEffects.RESISTANCE,StatusEffects.FIRE_RESISTANCE,StatusEffects.STRENGTH,StatusEffects.SLOW_FALLING,StatusEffects.ABSORPTION,StatusEffects.GLOWING,StatusEffects.DOLPHINS_GRACE,StatusEffects.LUCK,StatusEffects.INVISIBILITY,StatusEffects.HEALTH_BOOST,StatusEffects.SATURATION,StatusEffects.SLOWNESS,StatusEffects.LEVITATION,StatusEffects.CONDUIT_POWER);
     public static Identifier id(String path){return Identifier.of("chunkprogression",path);}
     public static String name(int i){return i<15?"material_"+i:i<35?"artifact_"+(i-15):i<45?"device_"+(i-35):i<60?"dose_"+(i-45):i<70?"tool_"+(i-60):i<100?"panel_"+(i-70):"file_"+(i-100);}
+    public static final String[] DESCRIPTIONS={"Ускорение","Спешка","Прыгучесть","Ночное зрение","Подводное дыхание","Регенерация","Сопротивление","Огнестойкость","Сила","Замедленное падение","Поглощение","Подсветка врагов в радиусе 12 блоков","Грация дельфина","Удача","Невидимость","Дополнительное здоровье","Насыщение","Замедление врагов в радиусе 12 блоков","Подъём врагов в радиусе 12 блоков","Сила источника"};
+    public static String describe(int i){
+        if(i>=100)return "Прочитайте запись правой кнопкой мыши";
+        if(i>=45)return DESCRIPTIONS[i-45]+" · расходуется";
+        if(i>=35)return (i==35?"Подсчёт сигналов":i==44?"Переход в Эхо":DESCRIPTIONS[i-35])+" · изучите в архиве";
+        return DESCRIPTIONS[i-15]+" · перезарядка 60 с";
+    }
     static class Usable extends Item{
         final int index;
         Usable(int i,Settings settings){super(settings);index=i;}
+        @Override public void appendTooltip(ItemStack stack,Item.TooltipContext context,List<Text> tooltip,net.minecraft.item.tooltip.TooltipType type){
+            tooltip.add(Text.literal(describe(index)).formatted(Formatting.LIGHT_PURPLE));
+        }
         @Override public TypedActionResult<ItemStack> use(World w,PlayerEntity player,Hand hand){
             ItemStack stack=player.getStackInHand(hand);
             if(player instanceof ServerPlayerEntity p&&ChunkProgression.engine!=null)

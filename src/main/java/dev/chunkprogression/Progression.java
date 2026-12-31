@@ -586,13 +586,6 @@ public final class Progression {
         if(r.pending.isEmpty())return;
         String k=r.pending.getFirst();int[] pos=coords(k);
         try{
-            ChunkPos loading=new ChunkPos(pos[0],pos[1]);
-            var manager=w.getChunkManager();
-            if(manager.getWorldChunk(pos[0],pos[1])==null){
-                manager.addTicket(net.minecraft.server.world.ChunkTicketType.PORTAL,loading,2,loading.getStartPos());
-                return;
-            }
-            manager.removeTicket(net.minecraft.server.world.ChunkTicketType.PORTAL,loading,2,loading.getStartPos());
             if(!r.adjacent(pos[0],pos[1]))throw new IllegalStateException("Disconnected reservation");
             scan(w,r,pos[0],pos[1]);
             int paidCells=r.pending.size()-r.reservedTokens;
