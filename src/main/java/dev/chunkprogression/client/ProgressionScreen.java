@@ -32,6 +32,7 @@ public final class ProgressionScreen extends Screen {
     private static final Identifier NEBULA=Identifier.of("chunkprogression","textures/gui/nebula.png");
     private static final Identifier CONTAINER=Identifier.of("chunkprogression","textures/gui/container_closed.png");
     private static final class Memory {
+        int surveyScroll;boolean surveyOpen;
         int node,book,page,focus=-1,lastMain=-1,storyFocus=-1,lastStory=-1;final LinkedHashSet<String> selection=new LinkedHashSet<>();
         int tab=DAILY,mainScroll=0,section=0,statsScroll=0,changeScroll=0,adminScroll=0;
         boolean stats,changelog,settings,showLocked,mapInit,selected;
@@ -447,11 +448,33 @@ public final class ProgressionScreen extends Screen {
         scrollbar(c,L+CW-12,T+125,166,m.statsScroll,max,rows,n->m.statsScroll=n);
     }
     private boolean adjacent(Set<String> open,int x,int z){return open.contains(Data.key(x+1,z))||open.contains(Data.key(x-1,z))||open.contains(Data.key(x,z+1))||open.contains(Data.key(x,z-1));}
+    private void surveyDetails(DrawContext c,Net.View v,int mx,int my){
+        Net.Survey report=v.survey;
+        heading(c,"Состав чанка",report==null?"Нет данных":report.cell()+" · "+biomeName(report.biome()));
+        int x=L+9,w=CW-18;
+        button(c,"backMap","К карте",x+w-87,T+5,87,20,mx,my,true,false,()->m.surveyOpen=false);
+        if(report==null||!report.exact())return;
+        List<Map.Entry<String,Long>> entries=new ArrayList<>(report.resources().entrySet());
+        entries.sort(Comparator.<Map.Entry<String,Long>>comparingLong(Map.Entry::getValue).reversed());
+        int max=Math.max(0,(entries.size()+1)/2-8);m.surveyScroll=Math.max(0,Math.min(max,m.surveyScroll));
+        int cell=(w-14)/2;
+        for(int i=0;i<16;i++){
+            int idx=m.surveyScroll*2+i;if(idx>=entries.size())break;
+            var e=entries.get(idx);int xx=x+(i%2)*(cell+3),yy=54+(i/2)*29;
+            card(c,xx,yy,cell,25,theme.edge());
+            c.drawItem(ProgressionClient.stack(e.getKey()),xx+4,yy+4);
+            text(c,ProgressionClient.itemName(e.getKey()),xx+24,yy+3,TEXT,cell-30);
+            text(c,String.valueOf(e.getValue()),xx+24,yy+13,GOLD,cell-30);
+        }
+        scrollbar(c,x+w-5,54,232,m.surveyScroll,max,8,vv->m.surveyScroll=vv);
+        text(c,"Прогноз закрытого чанка / остаток открытого",x,292,MUTED,w-8);
+    }
     private void territory(DrawContext c,Net.View v,int mx,int my){
+        if(m.surveyOpen&&v.profile.has(5)&&v.survey!=null){surveyDetails(c,v,mx,my);return;}
         Set<String> open=new HashSet<>(v.open.getOrDefault(v.dimension,List.of()));
         Map<String,Net.FundView> funds=v.funds.getOrDefault(v.dimension,Map.of());
         if(!m.mapInit||!m.dimension.equals(v.dimension)){
-            m.mapCenterX=v.playerX+.5;m.mapCenterZ=v.playerZ+.5;m.mapInit=true;m.dimension=v.dimension;m.inspect="";m.selected=false;m.selection.clear();
+            m.mapCenterX=v.playerX+.5;m.mapCenterZ=v.playerZ+.5;m.mapInit=true;m.dimension=v.dimension;m.inspect="";m.surveyOpen=false;m.selected=false;m.selection.clear();
         }
         m.selection.removeAll(open);m.selected=!m.selection.isEmpty();
         if(m.selected){int[] first=Data.coords(m.selection.iterator().next());m.selX=first[0];m.selZ=first[1];}
@@ -480,7 +503,7 @@ public final class ProgressionScreen extends Screen {
             if(v.markers.containsKey(k)){
                 int mark=v.markers.get(k);int hue=mark>=10?0xfff2f0e8:new int[]{0xffd0ccda,0xff6abaff,0xffcc84ff,0xffffc55c,0xffff6279}[Math.min(4,Math.max(0,mark))];
                 var footprint=v.footprints.get(k);
-                if(footprint==null)centered(c,mark>=10?"⁇":"?",px+cell/2,py+cell/2-4,hue,cell);
+                if(footprint==null){if(mark>=10)disc(c,px+cell/2,py+cell/2,6,0xff53606e);centered(c,"?",px+cell/2,py+cell/2-4,hue,cell);}
                 else {
                     if(!footprint.contains(Data.key(ax-1,az)))c.fill(px,py,px+1,py+cell,hue);
                     if(!footprint.contains(Data.key(ax+1,az)))c.fill(px+cell-1,py,px+cell,py+cell,hue);
@@ -513,7 +536,8 @@ public final class ProgressionScreen extends Screen {
             if(structure!=null)caption+=" · "+structure;
             text(c,caption,mapX+6,sy+4,TEXT,mapW-12);
             if(v.profile.has(5)){
-                button(c,"survey","Разведать",mapX+mapW-79,sy+19,73,16,mx,my,!k.isEmpty(),false,()->requestSurvey(v,k,true));
+                boolean ready=report!=null&&report.cell().equals(k)&&report.exact();
+                button(c,"survey",ready?"Состав":"Разведать",mapX+mapW-79,sy+19,73,16,mx,my,!k.isEmpty(),false,()->{if(ready){m.surveyOpen=true;m.surveyScroll=0;}else requestSurvey(v,k,true);});
                 if(report!=null&&report.cell().equals(k)&&report.exact()){
                     String counts=report.resources().entrySet().stream().sorted(Comparator.<Map.Entry<String,Long>>comparingLong(Map.Entry::getValue).reversed()).limit(3).map(e->ProgressionClient.itemName(e.getKey())+" "+e.getValue()).collect(java.util.stream.Collectors.joining(" · "));
                     if(v.profile.has(8)){String ore=report.resources().entrySet().stream().filter(e->e.getKey().contains("_ore")||e.getKey().endsWith("ancient_debris")).sorted(Map.Entry.comparingByKey()).limit(3).map(e->ProgressionClient.itemName(e.getKey())+" "+e.getValue()).collect(java.util.stream.Collectors.joining(" · "));if(!ore.isEmpty())counts=ore;}
@@ -674,6 +698,7 @@ public final class ProgressionScreen extends Screen {
         else if(m.tab==MAIN)m.mainScroll=Math.max(0,m.mainScroll+delta);
 
         else if(m.tab==ROLL&&m.stats)m.statsScroll=Math.max(0,m.statsScroll+delta);
+        else if(m.tab==MAP&&m.surveyOpen)m.surveyScroll=Math.max(0,m.surveyScroll+delta);
         else if(m.tab==MAP&&mapEnabled&&inside(x,y,mapX,mapY,mapW,mapH)){
             double beforeX=m.mapCenterX+(x-mapX-mapW/2.0)/m.cell,beforeZ=m.mapCenterZ+(y-mapY-mapH/2.0)/m.cell;
             m.cell=Math.max(13,Math.min(42,m.cell-delta*2));

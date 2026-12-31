@@ -234,6 +234,7 @@ public final class Progression {
         int x=(spawn.getX()&~15)+MathHelper.clamp(spawn.getX()&15,1,14);
         int z=(spawn.getZ()&~15)+MathHelper.clamp(spawn.getZ()&15,1,14);
         r.anchorX=x;r.anchorY=spawn.getY();r.anchorZ=z;
+        if(overworld&&!state.legacy)Sites.prepareRoute(w,r);
         scan(w,r,x>>4,z>>4);r.initialized=true;dirty=true;
         if(overworld)w.setSpawnPos(new BlockPos(x,r.anchorY,z),0f);
     }
@@ -475,7 +476,18 @@ public final class Progression {
             }
             if(r.open.size()>=8)candidates.add(dailyQuest(p,d,"chunks","",Math.min(20,r.open.size())));
             if(p.isTouchingWater())candidates.add(dailyQuest(p,d,"swim","",DailyTasks.amount(random,350,650)));
-            if(held(p,"ladder")>=8)candidates.add(dailyQuest(p,d,"climb","",DailyTasks.amount(random,160,280)));
+            int timber=0;
+            for(String species:List.of("oak","birch","spruce","jungle","acacia","dark_oak","mangrove","cherry")){
+                int logs=held(p,species+"_log")+(int)Math.min(48,r.remaining("minecraft:"+species+"_log"));
+                timber+=logs;
+                if(logs>=16)candidates.add(dailyQuest(p,d,"craft","minecraft:"+species+"_planks",4*DailyTasks.amount(random,12,Math.min(48,logs))));
+            }
+            if(timber>=16)candidates.add(dailyQuest(p,d,"craft","minecraft:stick",DailyTasks.amount(random,20,Math.min(48,timber*2))*4));
+            if(held(p,"stone")>=96)candidates.add(dailyQuest(p,d,"craft","minecraft:stone_bricks",DailyTasks.amount(random,16,24)*4));
+            if(held(p,"iron_ingot")>=27)candidates.add(dailyQuest(p,d,"craft","minecraft:iron_nugget",DailyTasks.amount(random,12,27)*9));
+            Map<String,Integer> mobs=new HashMap<>();
+            for(var mob:p.getServerWorld().getEntitiesByClass(net.minecraft.entity.mob.HostileEntity.class,p.getBoundingBox().expand(48),m->m.isAlive()&&open(p.getServerWorld(),m.getBlockPos())))mobs.merge(Registries.ENTITY_TYPE.getId(mob.getType()).toString(),1,Integer::sum);
+            for(var e:mobs.entrySet())if(e.getValue()>=10)candidates.add(dailyQuest(p,d,"kill",e.getKey(),Math.min(24,e.getValue())));
             if(held(p,"fishing_rod")>0&&p.isTouchingWater())candidates.add(dailyQuest(p,d,"fish","",DailyTasks.amount(random,12,18)));
             // Building projects only where the player already has enough materials.
             for(String id:List.of("cobblestone","dirt","oak_planks","spruce_planks","cobbled_deepslate","stone_bricks"))
@@ -567,7 +579,7 @@ public final class Progression {
         }
         if(story.step<50&&Campaign.task(story.step).kind().equals("site")){
             int t=Integer.parseInt(Campaign.task(story.step).target());
-            Region origin=region(server.getOverworld());int[] offset=(origin.compactLayout?Sites.oldRoute:Sites.route)[t];
+            Region origin=region(server.getOverworld());int[] offset=Sites.layout(origin)[t];
             v.bearing="Верхний мир · от старта "+Math.abs(offset[0])+(offset[0]<0?" на запад":" на восток")+", "+Math.abs(offset[1])+(offset[1]<0?" на север":" на юг");
         }
         if(a.has(0)){
@@ -732,7 +744,7 @@ public final class Progression {
         if(!p.hasPermissionLevel(2)||state.story.step>=50||expected!=state.story.step)return;
         Campaign c=state.story;
         if(Campaign.task(c.step).kind().equals("vote")){
-            int option=MathHelper.clamp(choice,0,2);c.route[option]++;
+            int option=MathHelper.clamp(choice,0,2);c.route[option]+=c.step==49?3:1;
             if(c.step==49){c.ending=option;for(int i=0;i<3;i++)if(c.route[i]>c.route[c.ending])c.ending=i;}
         }
         advance();

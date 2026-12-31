@@ -21,9 +21,47 @@ public final class Sites {
         for(int i=0;i<extraRoute.length;i++)if(dx==extraRoute[i][0]&&dz==extraRoute[i][1])return 20+i;
         return -1;
     }
+    static int[][] layout(Region r){return r.storyLayout!=null?r.storyLayout:r.compactLayout?oldRoute:route;}
+    private static boolean wide(int type){return type==0||type==2||type==3||type==9||type==10||type==13||type==17||type==19;}
+    private static List<String> storyCells(int x,int z,int type){
+        if(!wide(type))return List.of(key(x,z));
+        return type==9||type==19?List.of(key(x,z),key(x+1,z),key(x,z+1),key(x+1,z+1)):List.of(key(x,z),key(x+1,z));
+    }
+    /** New worlds only: find dry alternatives near the original expedition route.
+        Existing saves retain their exact locations. If land cannot be found locally,
+        retain the mandatory location rather than make the campaign impossible. */
+    static void prepareRoute(ServerWorld w,Region r){
+        if(r.storyLayout!=null||r.compactLayout)return;
+        int ax=r.anchorX>>4,az=r.anchorZ>>4;
+        int[][] chosen=new int[route.length][2];
+        Set<String> reserved=new HashSet<>();reserved.add(key(ax,az));
+        for(int i=0;i<route.length;i++)reserved.addAll(storyCells(ax+route[i][0],az+route[i][1],i));
+        for(int[] xy:extraRoute)reserved.add(key(ax+xy[0],az+xy[1]));
+        for(int i=0;i<route.length;i++){
+            int x=ax+route[i][0],z=az+route[i][1];
+            reserved.removeAll(storyCells(x,z,i));
+            int sx=x,sz=z;
+            if(!Ruins.land(w,storyCells(x,z,i))){
+                // Sample expanding rings with increasing stride; checks are bounded.
+                boolean found=false;
+                for(int ring=1;ring<=20&&!found;ring+=ring<5?1:3){
+                    int stride=ring<=4?1:Math.max(2,ring/3);
+                    for(int dx=-ring;dx<=ring&&!found;dx+=stride)for(int dz=-ring;dz<=ring&&!found;dz+=stride){
+                        if(Math.abs(dx)!=ring&&Math.abs(dz)!=ring)continue;
+                        int px=x+dx,pz=z+dz;
+                        List<String> cells=storyCells(px,pz,i);
+                        if(!Collections.disjoint(reserved,cells)||!Ruins.land(w,cells))continue;
+                        sx=px;sz=pz;found=true;
+                    }
+                }
+            }
+            chosen[i]=new int[]{sx-ax,sz-az};reserved.addAll(storyCells(sx,sz,i));
+        }
+        r.storyLayout=chosen;
+    }
     static List<String> footprint(Region r,int x,int z){
         if(!r.compactLayout)for(int t:new int[]{0,2,3,9,10,13,17,19}){
-            int a=(r.anchorX>>4)+route[t][0],b=(r.anchorZ>>4)+route[t][1];
+            int[][] layout=layout(r);int a=(r.anchorX>>4)+layout[t][0],b=(r.anchorZ>>4)+layout[t][1];
             boolean square=t==9||t==19;
             if(x>=a&&x<=a+1&&z>=b&&z<=b+(square?1:0))
                 return square?List.of(key(a,b),key(a+1,b),key(a,b+1),key(a+1,b+1)):List.of(key(a,b),key(a+1,b));
@@ -38,7 +76,7 @@ public final class Sites {
         return plan==null?original:plan.cells();
     }
     static int planned(Region r,int x,int z){
-        int[][] layout=r.compactLayout?oldRoute:route;
+        int[][] layout=layout(r);
         for(int i=0;i<layout.length;i++)if(x==(r.anchorX>>4)+layout[i][0]&&z==(r.anchorZ>>4)+layout[i][1])return i;
         return -1;
     }

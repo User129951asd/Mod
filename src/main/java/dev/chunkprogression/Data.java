@@ -135,6 +135,7 @@ public final class Data {
         public Map<String, Long> totals = new HashMap<>();
         public Map<String, Funding> funds = new HashMap<>();
         public boolean compactLayout;
+        public int[][] storyLayout;
         public List<String> pending=new ArrayList<>();
         public String buyer="";
         public int reservedTokens;

@@ -29,9 +29,8 @@ final class Ruins {
             int[] c=coords(k);
             for(int dx:new int[]{3,12})for(int dz:new int[]{3,12}){
                 int x=c[0]*16+dx,z=c[1]*16+dz;
-                int height=gen.getHeight(x,z,Heightmap.Type.OCEAN_FLOOR_WG,w,noise);
-                String biome=gen.getBiomeSource().getBiome(x>>2,height>>2,z>>2,noise.getMultiNoiseSampler()).getKey().map(b->b.getValue().getPath()).orElse("");
-                if(!biome.contains("ocean")&&height>=gen.getSeaLevel())dry++;
+                String biome=gen.getBiomeSource().getBiome(x>>2,gen.getSeaLevel()>>2,z>>2,noise.getMultiNoiseSampler()).getKey().map(b->b.getValue().getPath()).orElse("");
+                if(!biome.contains("ocean")&&gen.getHeight(x,z,Heightmap.Type.OCEAN_FLOOR_WG,w,noise)>=gen.getSeaLevel())dry++;
                 total++;
             }
         }
@@ -46,12 +45,16 @@ final class Ruins {
         String origin=cells.getFirst();
         Integer cached=r.ruinPlans.get(origin);
         if(cached==null){
-            boolean free=cells.stream().noneMatch(k->r.open.containsKey(k)||r.sites.containsKey(k));
+            boolean free=cells.stream().noneMatch(k->{
+                int[] c2=coords(k);int[] first=coords(Sites.footprint(r,c2[0],c2[1]).getFirst());
+                return r.open.containsKey(k)||r.sites.containsKey(k)||Sites.planned(r,first[0],first[1])>=0||Sites.optional(r,c2[0],c2[1])>=0;
+            });
             cached=free&&land(w,cells)?c[2]:-1;
             r.ruinPlans.put(origin,cached);
         }
         return cached<0?null:new Plan(cached,cells);
     }
+    private static final class Palette {
     private static final Block[] WALL={
         Blocks.MOSSY_STONE_BRICKS,Blocks.DARK_OAK_PLANKS,Blocks.BRICKS,Blocks.CALCITE,
         Blocks.TUFF_BRICKS,Blocks.MUD_BRICKS,Blocks.SPRUCE_PLANKS,Blocks.POLISHED_BLACKSTONE_BRICKS,
@@ -64,6 +67,7 @@ final class Ruins {
         Blocks.STONE_BRICKS,Blocks.IRON_BARS,Blocks.SPRUCE_LOG,Blocks.STONE_BRICKS,
         Blocks.CHISELED_RED_SANDSTONE,Blocks.QUARTZ_PILLAR,Blocks.SPRUCE_PLANKS,Blocks.HAY_BLOCK,
         Blocks.POLISHED_DEEPSLATE,Blocks.BRICKS,Blocks.IRON_BLOCK,Blocks.GLASS};
+    }
     private static void set(ServerWorld w,BlockPos o,int x,int y,int z,Block block){
         if(x>=-8&&x<=7&&z>=-8&&z<=7&&o.getY()+y<w.getTopY())Sites.set(w,o.add(x,y,z),block);
     }
@@ -72,7 +76,7 @@ final class Ruins {
     }
     static void build(ServerWorld w,BlockPos o,int type,int wing,int size){
         Random rng=new Random(11713L*type+wing*97L);
-        Block wall=WALL[type],trim=TRIM[type];
+        Block wall=Palette.WALL[type],trim=Palette.TRIM[type];
         int shape=type%10;
         // Keep seams traversable across a square complex. Small ruins fit in one cell.
         for(int x=-8;x<8;x++)for(int z=-8;z<8;z++){
