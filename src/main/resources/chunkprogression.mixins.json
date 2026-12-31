@@ -1,1 +1,1 @@
-{"required":true,"package":"dev.chunkprogression.mixin","compatibilityLevel":"JAVA_21","mixins":["WorldChunkMixin","ServerMovementMixin","ServerWorldMixin","SpawnHelperMixin","ItemBoundaryMixin"],"injectors":{"defaultRequire":1}}
+{"required":true,"package":"dev.chunkprogression.mixin","compatibilityLevel":"JAVA_21","mixins":["WorldChunkMixin","ServerMovementMixin","ServerWorldMixin","SpawnHelperMixin","ItemBoundaryMixin","MiningScopeMixin","WorldProtectionMixin"],"injectors":{"defaultRequire":1}}

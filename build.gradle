@@ -1,8 +1,10 @@
+import java.time.Duration
+
 plugins {
     id 'fabric-loom' version '1.7.4'
     id 'maven-publish'
 }
-version = '0.6.0-alpha.2'
+version = '0.7.0-alpha.1'
 group = 'dev.chunkprogression'
 base { archivesName = 'chunk-progression' }
 repositories { mavenCentral() }
@@ -10,6 +12,7 @@ dependencies {
     minecraft 'com.mojang:minecraft:1.21.1'
     mappings 'net.fabricmc:yarn:1.21.1+build.3:v2'
     modImplementation 'net.fabricmc:fabric-loader:0.16.10'
+    compileOnly 'io.github.llamalad7:mixinextras-common:0.4.1'
     modImplementation 'net.fabricmc.fabric-api:fabric-api:0.102.1+1.21.1'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -25,4 +28,23 @@ test { useJUnitPlatform() }
 
 processResources {
     from(zipTree('rift-resources.zip')) { exclude '**/lang/*.json' }
+}
+
+// Isolated startup check in CI. A stop command is queued before the first server tick.
+if (System.getenv('CI') == 'true') {
+    tasks.named('runServer') {
+        standardInput = new ByteArrayInputStream('stop\n'.getBytes('UTF-8'))
+        timeout = Duration.ofMinutes(3)
+        doFirst {
+            file('run').mkdirs()
+            file('run/eula.txt').text = 'eula=true\n'
+            file('run/server.properties').text = 'server-ip=127.0.0.1\nserver-port=25569\nonline-mode=false\nlevel-name=smoke-07\nview-distance=3\nsimulation-distance=3\n'
+        }
+        doLast {
+            if(!file('run/logs/latest.log').exists() || !file('run/logs/latest.log').text.contains('Done (')) {
+                throw new GradleException('Minecraft server did not finish startup')
+            }
+        }
+    }
+    tasks.named('check') { dependsOn tasks.named('runServer') }
 }

@@ -1,0 +1,29 @@
+{
+  "criteria": {
+    "complete": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "complete"
+    ]
+  ],
+  "display": {
+    "icon": {
+      "id": "chunkprogression:material_0",
+      "count": 1
+    },
+    "title": {
+      "text": "Эхо прошлого"
+    },
+    "description": {
+      "text": "Пройти 25 сюжетных заданий."
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "parent": "chunkprogression:root"
+}

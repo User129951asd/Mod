@@ -59,5 +59,8 @@ public final class Relics {
             else result=new Usable(i,s.maxCount(i<45?1:16).rarity(i<35?Rarity.EPIC:Rarity.UNCOMMON));
             items.add(Registry.register(Registries.ITEM,k,result));
         }
+        Registry.register(Registries.ITEM_GROUP,id("relics"),net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup.builder()
+            .displayName(Text.literal("Chunk Progression")).icon(()->new ItemStack(items.get(15)))
+            .entries((context,entries)->items.forEach(entries::add)).build());
     }
 }

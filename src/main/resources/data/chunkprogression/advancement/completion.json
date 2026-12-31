@@ -1,0 +1,29 @@
+{
+  "criteria": {
+    "complete": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "complete"
+    ]
+  ],
+  "display": {
+    "icon": {
+      "id": "minecraft:beacon",
+      "count": 1
+    },
+    "title": {
+      "text": "Всё исследовано"
+    },
+    "description": {
+      "text": "Достичь 100% прохождения мода."
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "parent": "chunkprogression:finale"
+}

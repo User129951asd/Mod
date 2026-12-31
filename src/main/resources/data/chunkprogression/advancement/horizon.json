@@ -1,0 +1,29 @@
+{
+  "criteria": {
+    "complete": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "complete"
+    ]
+  ],
+  "display": {
+    "icon": {
+      "id": "minecraft:filled_map",
+      "count": 1
+    },
+    "title": {
+      "text": "За горизонтом"
+    },
+    "description": {
+      "text": "Открыть 100 чанков во всех измерениях."
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "parent": "chunkprogression:frontier"
+}

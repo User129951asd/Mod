@@ -1,0 +1,29 @@
+{
+  "criteria": {
+    "complete": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "complete"
+    ]
+  ],
+  "display": {
+    "icon": {
+      "id": "chunkprogression:artifact_19",
+      "count": 1
+    },
+    "title": {
+      "text": "Последний сигнал"
+    },
+    "description": {
+      "text": "Завершить все 50 сюжетных заданий."
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "parent": "chunkprogression:signal"
+}

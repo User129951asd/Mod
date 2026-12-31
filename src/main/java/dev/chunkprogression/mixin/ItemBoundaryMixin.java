@@ -28,6 +28,7 @@ public abstract class ItemBoundaryMixin {
         if(!(entity instanceof ItemEntity))return movement;
         Boundary.Motion m=ChunkProgression.engine.bounceItem(world,entity.getX(),entity.getZ(),movement.x,movement.z);
         if(!m.hitX()&&!m.hitZ())return movement;
+        ChunkProgression.engine.itemImpact(entity,m.hitX(),m.hitZ());
         Vec3d v=entity.getVelocity();
         entity.setVelocity(m.hitX()?-v.x*.75:v.x,Math.max(v.y,.08),m.hitZ()?-v.z*.75:v.z);
         return new Vec3d(m.dx(),movement.y,m.dz());

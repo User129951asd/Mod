@@ -55,7 +55,7 @@ public final class ProgressionClient implements ClientModInitializer {
         key=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.chunkprogression.menu",InputUtil.Type.KEYSYM,GLFW.GLFW_KEY_G,"category.chunkprogression"));
         ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{
             view=null;opened=Map.of();renderDimension="";queue.clear();popups.clear();level=roll=null;rollStrip=List.of();rollRequestedAt=0;
-            ProgressionScreen.resetSession();
+            ProgressionScreen.resetSession();Veil.reset();
         });
         ClientPlayNetworking.registerGlobalReceiver(Net.Snapshot.ID,(payload,context)->context.client().execute(()->{
             try{
@@ -82,7 +82,7 @@ public final class ProgressionClient implements ClientModInitializer {
             Veil.tick(client);
             String dim=client.world==null?"":client.world.getRegistryKey().getValue().toString();
             if(!dim.equals(renderDimension)){
-                renderDimension=dim;if(client.world!=null&&view!=null)client.worldRenderer.reload();
+                renderDimension=dim;Veil.reset();if(client.world!=null&&view!=null)client.worldRenderer.reload();
             }
             while(key.wasPressed()){
                 if(client.player==null)continue;
@@ -91,8 +91,8 @@ public final class ProgressionClient implements ClientModInitializer {
             }
             long now=System.currentTimeMillis();
             popups.removeIf(t->now-t.start()>3400);
-            if(popups.size()<3&&!queue.isEmpty()){
-                while(popups.size()<3&&!queue.isEmpty())popups.add(new Popup(queue.removeFirst(),now));
+            if(popups.size()<5&&!queue.isEmpty()){
+                while(popups.size()<5&&!queue.isEmpty())popups.add(new Popup(queue.removeFirst(),now));
                 click();
             }
             if(roll!=null&&!rollPlayed&&now-rollAt>=ROLL_DURATION){rollPlayed=true;if(ClientPlayNetworking.canSend(Net.Action.ID))ClientPlayNetworking.send(new Net.Action("finish_roll"));chime(1.1f+.16f*roll.rarity(),.32f);}
@@ -118,6 +118,7 @@ public final class ProgressionClient implements ClientModInitializer {
         if(m==null)return;
         long now=System.currentTimeMillis();MinecraftClient c=MinecraftClient.getInstance();
         switch(m.type()){
+            case "impact" -> {String[] args=m.text().split(",");if(args.length==4)Veil.contact(Double.parseDouble(args[0]),Double.parseDouble(args[1]),Double.parseDouble(args[2]),args[3].equals("x"));}
             case "anomaly" -> {if(now-Veil.glitch>120000){Veil.glitch=now;Veil.sound("static",.14f);queue.addLast(m);}}
             case "admin" -> c.setScreen(new ProgressionScreen(true));
             case "level" -> {level=m;levelAt=now;chime(.85f+.16f*m.rarity(),.42f);}
@@ -164,20 +165,25 @@ public final class ProgressionClient implements ClientModInitializer {
     private static List<RollCard> makeStrip(Net.Message result){
         String category=result.text();
         List<List<RollCard>> pools=List.of(new ArrayList<>(),new ArrayList<>(),new ArrayList<>(),new ArrayList<>());
+        List<List<RollCard>> mod=List.of(new ArrayList<>(),new ArrayList<>(),new ArrayList<>(),new ArrayList<>());
         for(Item item:Registries.ITEM){
-            if(!dev.chunkprogression.Rewards.eligible(item,category))continue;
             Identifier id=Registries.ITEM.getId(item);
-            int rarity=dev.chunkprogression.Rewards.tier(item);pools.get(rarity).add(new RollCard(id.toString(),rarity));
+            int rarity=dev.chunkprogression.Rewards.tier(item);
+            if(dev.chunkprogression.Rewards.eligible(item,category))pools.get(rarity).add(new RollCard(id.toString(),rarity));
+            else if(dev.chunkprogression.Rewards.eligible(item,"mod")&&((item instanceof BlockItem)==category.equals("block")))mod.get(rarity).add(new RollCard(id.toString(),rarity));
         }
         int[] weight=view!=null?view.rarityWeights:new int[]{780,180,35,5};
-        int total=0;for(int i=0;i<4;i++)if(!pools.get(i).isEmpty())total+=Math.max(0,weight[i]);
         Random random=new Random();List<RollCard> strip=new ArrayList<>();
         RollCard winner=new RollCard(result.item(),result.rarity());
+        boolean modAvailable=mod.stream().anyMatch(list->!list.isEmpty());
         for(int i=0;i<42;i++){
-            if(i==ROLL_TARGET||total<=0){strip.add(winner);continue;}
+            if(i==ROLL_TARGET){strip.add(winner);continue;}
+            var chosen=dev.chunkprogression.Rewards.chooseMod(random,modAvailable)?mod:pools;
+            int total=0;for(int t=0;t<4;t++)if(!chosen.get(t).isEmpty())total+=Math.max(0,weight[t]);
+            if(total<=0){strip.add(winner);continue;}
             int n=random.nextInt(total),tier=0;
-            for(int t=0;t<4;t++)if(!pools.get(t).isEmpty()){n-=Math.max(0,weight[t]);if(n<0){tier=t;break;}}
-            List<RollCard> choices=pools.get(tier);strip.add(choices.isEmpty()?winner:choices.get(random.nextInt(choices.size())));
+            for(int t=0;t<4;t++)if(!chosen.get(t).isEmpty()){n-=Math.max(0,weight[t]);if(n<0){tier=t;break;}}
+            var choices=chosen.get(tier);strip.add(choices.isEmpty()?winner:choices.get(random.nextInt(choices.size())));
         }
         return List.copyOf(strip);
     }
@@ -225,17 +231,19 @@ public final class ProgressionClient implements ClientModInitializer {
     private static int pinnedGroup(DrawContext ctx,MinecraftClient c,String heading,List<Data.Quest> quests,int x,int y,int width,int accent){
         if(quests.isEmpty())return y;
         List<List<OrderedText>> labels=new ArrayList<>();
-        int h=19;
-        for(Data.Quest q:quests){List<OrderedText> lines=c.textRenderer.wrapLines(Text.literal(label(q)),width-16);labels.add(lines);h+=lines.size()*10+13;}
-        ctx.fill(x,y,x+width,y+h,0xd7151027);ctx.fill(x,y,x+2,y+h,accent);
-        ctx.drawTextWithShadow(c.textRenderer,heading,x+7,y+5,accent);int yy=y+18;
+        int mode=ClientStyle.hud();boolean compact=mode>=2;
+        int h=compact?15:19;
+        for(Data.Quest q:quests){List<OrderedText> lines=c.textRenderer.wrapLines(Text.literal(label(q)),width-16);labels.add(lines);h+=compact?20:lines.size()*10+13;}
+        if(mode!=3)ctx.fill(x,y,x+width,y+h,mode==1?0x50101018:ClientStyle.menu().panel());if(mode==0||mode==2)ctx.fill(x,y,x+2,y+h,accent);
+        ctx.drawTextWithShadow(c.textRenderer,heading,x+7,y+5,accent);int yy=y+(compact?14:18);
         for(int i=0;i<quests.size();i++){
             Data.Quest q=quests.get(i);
-            for(OrderedText line:labels.get(i)){ctx.drawTextWithShadow(c.textRenderer,line,x+7,yy,0xfff2eafe);yy+=10;}
+            if(compact){ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth(label(q),width-14),x+7,yy,0xfff2eafe);yy+=9;}
+            else for(OrderedText line:labels.get(i)){ctx.drawTextWithShadow(c.textRenderer,line,x+7,yy,0xfff2eafe);yy+=10;}
             ctx.drawTextWithShadow(c.textRenderer,q.progress+" / "+q.amount,x+7,yy,0xffbbb0d6);
-            int bw=width-58,barX=x+50;ctx.fill(barX,yy+3,barX+bw,yy+6,0xff3b304f);
-            int progress=(int)Math.round((double)Math.min(q.progress,q.amount)/Math.max(1,q.amount)*bw);ctx.fill(barX,yy+3,barX+progress,yy+6,accent);
-            yy+=13;
+            int bw=width-58,barX=x+50;if(mode!=3)ctx.fill(barX,yy+3,barX+bw,yy+6,0xff3b304f);
+            int progress=(int)Math.round((double)Math.min(q.progress,q.amount)/Math.max(1,q.amount)*bw);if(mode!=3)ctx.fill(barX,yy+3,barX+progress,yy+6,accent);
+            yy+=compact?11:13;
         }
         return y+h+5;
     }
@@ -249,22 +257,23 @@ public final class ProgressionClient implements ClientModInitializer {
             int pw=Math.max(100,Math.min(205,width/2-10)),px=width-pw-8;
             List<Data.Quest> daily=new ArrayList<>();
             for(int i=0;i<v.daily.size()&&i<3;i++)if((v.pinnedDailies&(1<<i))!=0&&!v.daily.get(i).complete)daily.add(v.daily.get(i));
-            pinnedBottom=pinnedGroup(ctx,c,"ЕЖЕДНЕВНЫЕ",daily,px,pinnedBottom,pw,0xffa992ff);
+            pinnedBottom=pinnedGroup(ctx,c,"ЕЖЕДНЕВНЫЕ",daily,px,pinnedBottom,pw,ClientStyle.menu().accent());
             if(v.pinMain&&v.active!=null&&!v.active.complete)pinnedBottom=pinnedGroup(ctx,c,"ГЛАВНОЕ",List.of(v.active),px,pinnedBottom,pw,0xfff0bb6d);
         }
         for(int slot=0;slot<popups.size();slot++){
             Net.Message toast=popups.get(slot).message();long toastAt=popups.get(slot).start();
-            long time=now-toastAt;int panel=Math.min(226,width-10);
-            float enter=Math.min(1f,time/220f),exit=Math.min(1f,(3400-time)/250f);float show=ClientStyle.animations()?Math.min(enter,exit):1;
-            boolean left=pinnedBottom+46*popups.size()>height-5;
-            int x=left?8-(int)((1-show)*panel):width-panel-8+(int)((1-show)*panel),y=(left?8:pinnedBottom)+slot*46;
+            long time=now-toastAt;int panel=Math.min(212,width-10),rowH=30;
+            float enter=Math.min(1f,time/180f),exit=Math.min(1f,(3400-time)/240f);float show=ClientStyle.animations()?Math.min(enter,exit):1;
+            boolean left=pinnedBottom+rowH*popups.size()>height-5;
+            int x=left?8-(int)((1-show)*panel):width-panel-8+(int)((1-show)*panel),y=(left?8:pinnedBottom)+slot*rowH;
             int color=toast.type().equals("main")?0xfff0bb6d:toast.type().equals("error")?0xffff808f:ClientStyle.menu().accent();
-            ctx.fill(x,y,x+panel,y+42,0xf0161126);ctx.fill(x,y,x+3,y+42,color);
+            ctx.fill(x,y,x+panel,y+27,ClientStyle.menu().panel());ctx.fill(x,y,x+2,y+27,color);
             boolean item=toast.item()!=null&&!toast.item().isEmpty();
-            if(item)ctx.drawItem(stack(toast.item()),x+7,y+20);
-            ctx.drawTextWithShadow(c.textRenderer,toast.type().equals("main")?"ГЛАВНЫЕ ЗАДАНИЯ":"УВЕДОМЛЕНИЕ",x+8,y+6,color);
+            if(item)ctx.drawItem(stack(toast.item()),x+5,y+5);
             String detail=toast.text()+(item?": "+itemName(toast.item()):"");
-            ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth(detail,panel-(item?37:17)),x+8+(item?20:0),y+23,0xfff5efff);
+            var lines=c.textRenderer.wrapLines(Text.literal(detail),panel-(item?30:12));
+            int yy=y+(lines.size()==1?9:4);
+            for(int i=0;i<Math.min(2,lines.size());i++)ctx.drawTextWithShadow(c.textRenderer,lines.get(i),x+(item?25:6),yy+i*10,i==0?0xfff5efff:ClientStyle.menu().muted());
         }
         if(level!=null&&now-levelAt<3400){
             long time=now-levelAt;int color=rarityColor(level.rarity());int center=width/2;int y=42;

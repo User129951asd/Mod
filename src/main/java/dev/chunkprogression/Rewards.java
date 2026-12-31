@@ -4,6 +4,9 @@ import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 public final class Rewards {
     private Rewards(){}
+    public static final int MOD_PERCENT=2;
+    public static boolean chooseMod(java.util.Random random,boolean available){return available&&random.nextInt(100)<MOD_PERCENT;}
+
     public static String category(Identifier id,boolean block){
         return id.getNamespace().equals("minecraft")?(block?"block":"item"):"mod";
     }

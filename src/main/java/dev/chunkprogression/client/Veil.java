@@ -10,8 +10,40 @@ import net.minecraft.util.math.*;
 import dev.chunkprogression.Relics;
 import org.joml.Matrix4f;
 
-final class Veil {
+public final class Veil {
     static long lastHum,glitch;
+    private record Crack(double x,double y,double z,boolean xAxis,int normal,long start){}
+    private static final java.util.List<Crack> cracks=new java.util.ArrayList<>();
+    public static void reset(){cracks.clear();}
+    public static void contact(double x,double y,double z,boolean xAxis){
+        if(!ClientStyle.wallMotion()||ProgressionClient.view==null)return;
+        if(xAxis)x=Math.rint(x/16)*16;else z=Math.rint(z/16)*16;
+        int cx=(int)Math.floor(x/16),cz=(int)Math.floor(z/16);
+        boolean minus=ProgressionClient.accessible(xAxis?cx-1:cx,xAxis?cz:cz-1),plus=ProgressionClient.accessible(cx,cz);
+        if(minus==plus)return;
+        long now=System.nanoTime();
+        for(Crack cr:cracks)if(cr.xAxis==xAxis&&Math.abs(cr.x-x)<.8&&Math.abs(cr.z-z)<.8&&Math.abs(cr.y-y)<.8&&now-cr.start<1_000_000_000L)return;
+        if(cracks.size()>=16)cracks.removeFirst();
+        cracks.add(new Crack(x,y,z,xAxis,minus?-1:1,now));
+    }
+    public static void punch(){
+        MinecraftClient c=MinecraftClient.getInstance();
+        if(c.player==null||c.world==null||!ClientStyle.wallMotion())return;
+        Vec3d eye=c.player.getEyePos(),dir=c.player.getRotationVec(1);
+        double limit=c.player.isCreative()?5.5:4.5;
+        if(c.crosshairTarget!=null&&c.crosshairTarget.getType()!=net.minecraft.util.hit.HitResult.Type.MISS)
+            limit=Math.min(limit,eye.distanceTo(c.crosshairTarget.getPos())+.02);
+        BlockPos prev=BlockPos.ofFloored(eye);
+        for(double d=.025;d<=limit;d+=.05){
+            Vec3d point=eye.add(dir.multiply(d));BlockPos pos=BlockPos.ofFloored(point);
+            if(ProgressionClient.hidden(pos)){
+                boolean xAxis=(pos.getX()>>4)!=(prev.getX()>>4);
+                contact(point.x,point.y,point.z,xAxis);break;
+            }
+            prev=pos;
+        }
+    }
+
     static void sound(String sound,float volume){
         MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(SoundEvent.of(Relics.id(sound)),1,volume));
     }
@@ -27,7 +59,9 @@ final class Veil {
         Vec3d eye=ctx.camera().getPos();Matrix4f matrix=ctx.matrixStack().peek().getPositionMatrix();
         BufferBuilder b=null;
         int cx=MathHelper.floor(eye.x)>>4,cz=MathHelper.floor(eye.z)>>4;
-        double time=ClientStyle.wallMotion()?(System.nanoTime()%120000000000L)/1e9:0;
+        long now=System.nanoTime();
+        double time=ClientStyle.wallMotion()?(now%60000000000L)/1e9:0;
+        cracks.removeIf(cr->now-cr.start>=1_000_000_000L);
         ClientStyle.Wall style=ClientStyle.wall();
         int low=(MathHelper.floor(eye.y)>>2)*4-64;
         int high=low+128;
@@ -48,14 +82,14 @@ final class Veil {
                         // All style effects are vertex colours on this one surface;
                         // there is never a second transparent plane at the same depth.
                         double phase=(center.getX()*dz-center.getZ()*dx+u)*.12+y*.13;
-                        double wave=.5+.5*Math.sin(phase+time*Math.PI/12);
-                        double waveTop=.5+.5*Math.sin(phase+.52+time*Math.PI/12);
-                        double ripple=.5+.5*Math.sin(phase*.57-time*Math.PI/20);
-                        double brightness=style.style()==2?.20+.65*wave:.12+.30*wave;
+                        double wave=.5+.5*Math.sin(phase-time*Math.PI*2/3);
+                        double waveTop=.5+.5*Math.sin(phase+.52-time*Math.PI*2/3);
+                        double ripple=.5+.5*Math.sin(phase*.57-time*Math.PI*2/5);
+                        double brightness=.08+.82*wave*wave;
                         int shade=ClientStyle.mix(style.dark(),style.core(),brightness);
-                        int topShade=ClientStyle.mix(style.dark(),style.core(),style.style()==2?.20+.65*waveTop:.12+.30*waveTop);
-                        int glow=ClientStyle.mix(style.edge(),style.glow(),.35+.5*ripple);
-                        int edge=ClientStyle.mix(style.edge(),style.glow(),.10+.20*wave);
+                        int topShade=ClientStyle.mix(style.dark(),style.core(), .08+.82*waveTop*waveTop);
+                        int glow=ClientStyle.mix(style.edge(),style.glow(),.10+.88*ripple*ripple);
+                        int edge=ClientStyle.mix(style.edge(),style.glow(),.08+.75*wave*wave);
                         float border=style.style()==1?.085f:style.style()==2?.022f:style.style()==3?.04f:.055f;
                         float split=Math.min(border,height);
                         tile(b,matrix,sx,sz,dz,-dx,u,u+border,yy,yy+height,edge,edge);
@@ -65,7 +99,7 @@ final class Veil {
                                 tile(b,matrix,sx,sz,dz,-dx,u+border,u+4,yy+split,yy+height,shade,topShade);
                             }else{
                                 float mid=u+2,half=yy+height*.50f;
-                                int core=ClientStyle.mix(shade,style.glow(),style.style()==2?.25+.45*wave:.12+.22*wave);
+                                int core=ClientStyle.mix(shade,style.glow(), .10+.72*wave*wave);
                                 tileCorners(b,matrix,sx,sz,dz,-dx,u+border,mid,yy+split,half,shade,shade,core,shade);
                                 tileCorners(b,matrix,sx,sz,dz,-dx,mid,u+4,yy+split,half,shade,shade,shade,core);
                                 tileCorners(b,matrix,sx,sz,dz,-dx,u+border,mid,half,yy+height,shade,core,topShade,topShade);
@@ -76,12 +110,42 @@ final class Veil {
                 }
             }
         }
+        if(ClientStyle.wallMotion()&&!cracks.isEmpty()){
+            if(b==null)b=Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS,VertexFormats.POSITION_COLOR);
+            for(Crack cr:cracks)drawCrack(b,matrix,eye,cr,now,style);
+        }
         if(b==null)return;
         BuiltBuffer mesh=b.endNullable();if(mesh==null)return;
         RenderSystem.enableDepthTest();RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();RenderSystem.depthMask(false);RenderSystem.setShader(GameRenderer::getPositionColorProgram);
         try{BufferRenderer.drawWithGlobalProgram(mesh);}
         finally{RenderSystem.depthMask(true);RenderSystem.enableCull();RenderSystem.disableBlend();}
+    }
+    private static void drawCrack(VertexConsumer b,Matrix4f m,Vec3d eye,Crack cr,long now,ClientStyle.Wall style){
+        double t=(now-cr.start)/1e9,fade=Math.pow(Math.max(0,1-t),1.25),size=.24+Math.min(1,t*5)*.92;
+        int bright=((int)(fade*240)<<24)|(style.glow()&0xffffff);
+        int dim=((int)(fade*125)<<24)|(style.glow()&0xffffff);
+        // A separate plane a few centimetres inside the wall, not coplanar with it.
+        float x=(float)(cr.x-eye.x+(cr.xAxis?cr.normal*.055:0));
+        float y=(float)(cr.y-eye.y),z=(float)(cr.z-eye.z+(!cr.xAxis?cr.normal*.055:0));
+        for(int i=0;i<7;i++){
+            double angle=i*2*Math.PI/7+.12*(i%3),du=Math.cos(angle)*size,dv=Math.sin(angle)*size;
+            double a=du*.35-.13*Math.sin(angle),bb=dv*.35+.13*Math.cos(angle);
+            double e=du*.72+.12*Math.sin(angle),f=dv*.72-.12*Math.cos(angle);
+            line(b,m,x,y,z,cr.xAxis,0,0,a,bb,.022,bright);
+            line(b,m,x,y,z,cr.xAxis,a,bb,e,f,.015,bright);
+            line(b,m,x,y,z,cr.xAxis,e,f,du,dv,.009,dim);
+            if(i%2==0)line(b,m,x,y,z,cr.xAxis,e,f,e+.24*Math.cos(angle+.8),f+.24*Math.sin(angle+.8),.009,dim);
+        }
+    }
+    private static void line(VertexConsumer b,Matrix4f m,float x,float y,float z,boolean xAxis,double a,double c,double d,double e,double width,int color){
+        double len=Math.hypot(d-a,e-c);if(len<.0001)return;
+        double u=-(e-c)/len*width,v=(d-a)/len*width;
+        crackVertex(b,m,x,y,z,xAxis,a+u,c+v,color);crackVertex(b,m,x,y,z,xAxis,d+u,e+v,color);
+        crackVertex(b,m,x,y,z,xAxis,d-u,e-v,color);crackVertex(b,m,x,y,z,xAxis,a-u,c-v,color);
+    }
+    private static void crackVertex(VertexConsumer b,Matrix4f m,float x,float y,float z,boolean axis,double u,double v,int col){
+        b.vertex(m,x+(axis?0:(float)u),y+(float)v,z+(axis?(float)u:0)).color(col);
     }
     private static int rgba(int r,int g,int b,int a){return (a<<24)|(r<<16)|(g<<8)|b;}
     private static void tile(VertexConsumer v,Matrix4f m,float x,float z,int dx,int dz,float u,float end,float y,float top,int bottomColor,int topColor){

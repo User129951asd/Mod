@@ -15,6 +15,8 @@ abstract class ClientWallMixin {
         if(!((Object)this instanceof ClientPlayerEntity player))return delta;
         Boundary.Motion m=Boundary.bounce(ProgressionClient::accessible,player.getX(),player.getZ(),delta.x,delta.z,.301);
         if(!m.hitX()&&!m.hitZ())return delta;
+        if(m.hitX())dev.chunkprogression.client.Veil.contact(player.getX()+m.dx(),player.getY()+1,player.getZ()+m.dz(),true);
+        if(m.hitZ())dev.chunkprogression.client.Veil.contact(player.getX()+m.dx(),player.getY()+1,player.getZ()+m.dz(),false);
         Vec3d v=player.getVelocity();
         player.setVelocity(m.hitX()?0:v.x,v.y,m.hitZ()?0:v.z);
         return new Vec3d(m.dx(),delta.y,m.dz());

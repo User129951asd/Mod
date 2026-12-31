@@ -8,6 +8,7 @@ import dev.chunkprogression.Net;
 import dev.chunkprogression.Unlocks;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 import net.minecraft.text.OrderedText;
 import net.minecraft.util.Identifier;
@@ -41,7 +42,9 @@ public final class ProgressionScreen extends Screen {
     private final List<Hit> hits=new ArrayList<>();
     private final Map<String,Float> hover=new HashMap<>();
     private final Map<String,Long> press=new HashMap<>();
-    private int adminCoins=500,adminXp=100,adminChunks=1,adminMission=0;
+    private final Map<String,TextFieldWidget> adminFields=new LinkedHashMap<>();
+    private TextFieldWidget focusedField;
+    private boolean adminVisible;
     private double scale=1,ox,oy;
     private int mapX,mapY,mapW,mapH,sliderX,sliderY,sliderW,sliderMax;
     private boolean mapEnabled,mapDrag,sliderDrag,scrollDrag;
@@ -55,8 +58,13 @@ public final class ProgressionScreen extends Screen {
     }
     @Override public boolean shouldPause(){return false;}
     @Override public boolean keyPressed(int keyCode,int scanCode,int modifiers){
+        if(adminVisible&&focusedField!=null&&focusedField.keyPressed(keyCode,scanCode,modifiers))return true;
         if(ProgressionClient.isMenuKey(keyCode,scanCode)){close();return true;}
         return super.keyPressed(keyCode,scanCode,modifiers);
+    }
+    @Override public boolean charTyped(char chr,int modifiers){
+        if(adminVisible&&focusedField!=null&&focusedField.charTyped(chr,modifiers))return true;
+        return super.charTyped(chr,modifiers);
     }
     private static boolean inside(double mx,double my,int x,int y,int w,int h){return mx>=x&&my>=y&&mx<x+w&&my<y+h;}
     private int mix(int a,int b,float t){
@@ -79,11 +87,17 @@ public final class ProgressionScreen extends Screen {
         long p=System.currentTimeMillis()-press.getOrDefault(id,0L);
         int base=active?mix(theme.card(),theme.hover(),.60f):theme.card(),highlight=theme.hover();
         int col=enabled?mix(base,highlight,a):0xa6231d30;
-        if(ClientStyle.animations()&&p<125)col=mix(col,ACCENT,(125-p)/210f);
+        if(ClientStyle.animations()&&p<180)col=mix(col,ACCENT,(180-p)/260f);
+        c.getMatrices().push();
+        if(ClientStyle.animations()&&p>=0&&p<180){
+            float k=1-.045f*(float)Math.sin(Math.PI*p/180);
+            c.getMatrices().translate(x+w/2f,y+h/2f,0);c.getMatrices().scale(k,k,1);c.getMatrices().translate(-x-w/2f,-y-h/2f,0);
+        }
         c.fillGradient(x,y,x+w,y+h,col,mix(col,theme.shade(),.17f));
         c.fill(x,y,x+w,y+1,active?ACCENT:mix(theme.edge(),ACCENT,a*.65f));
         if(active)c.fill(x,y,x+2,y+h,ACCENT);
         centered(c,label,x+w/2,y+(h-8)/2,enabled?TEXT:LOCKED,w-8);
+        c.getMatrices().pop();
         if(enabled)hits.add(new Hit(id,x,y,w,h,action));
     }
     private void bar(DrawContext c,int x,int y,int w,int h,long n,long total,int color){
@@ -103,7 +117,7 @@ public final class ProgressionScreen extends Screen {
         c.enableScissor((int)Math.floor(ox+x*scale),(int)Math.floor(oy+y*scale),(int)Math.ceil(ox+(x+w)*scale),(int)Math.ceil(oy+(y+h)*scale));
     }
     @Override public void render(DrawContext c,int mouseX,int mouseY,float delta){
-        hits.clear();scrollArea=null;mapEnabled=false;sliderMax=0;
+        hits.clear();scrollArea=null;mapEnabled=false;sliderMax=0;adminVisible=false;
         theme=ClientStyle.menu();PANEL=theme.panel();CARD=theme.card();ACCENT=theme.accent();MUTED=theme.muted();
         long now=System.nanoTime();
         hoverStep=ClientStyle.animations()?(float)(1-Math.exp(-Math.max(.001,Math.min(.10,(now-lastFrame)/1e9))*15)):1;lastFrame=now;
@@ -130,7 +144,12 @@ public final class ProgressionScreen extends Screen {
             int tab=TAB_ORDER[i],yy=y+i*20;boolean allowed=v!=null&&v.level>=TAB_LEVEL[tab];
             boolean active=!m.settings&&!m.changelog&&m.tab==tab;
             boolean hot=inside(mx,my,14,yy,L-26,19);
-            if(active||hot&&allowed)c.fillGradient(14,yy,L-12,yy+19,active?theme.hover():theme.card(),theme.shade());
+            if(active||hot&&allowed){
+                long age=System.currentTimeMillis()-press.getOrDefault("tab"+tab,0L);
+                int col=active?theme.hover():theme.card();
+                if(ClientStyle.animations()&&age<180)col=mix(col,ACCENT,(180-age)/250f);
+                c.fillGradient(14,yy,L-12,yy+19,col,theme.shade());
+            }
             if(active||allowed)c.fill(14,yy+4,16,yy+16,active?ACCENT:theme.edge());
             text(c,TABS[tab],22,yy+6,!allowed?LOCKED:active||hot?TEXT:MUTED,allowed?L-39:L-72);
             if(!allowed)text(c,"ур."+TAB_LEVEL[tab],L-44,yy+6,LOCKED,33);
@@ -151,7 +170,7 @@ public final class ProgressionScreen extends Screen {
             case SKILLS->skills(c,v,mx,my);
             case ARCHIVE->archive(c,v,mx,my);
             case COMPLETION->completion(c,v);
-            case ADMIN->admin(c,v,mx,my);
+            case ADMIN->{adminVisible=true;admin(c,v,mx,my);}
             default->m.tab=DAILY;
         }
         if(ClientStyle.animations()){
@@ -171,25 +190,18 @@ public final class ProgressionScreen extends Screen {
         }
     }
     private void settings(DrawContext c,int mx,int my){
-        int x=L+10,w=CW-20,bw=(w-8)/2;
+        int x=L+10,w=CW-20,bw=173;
         heading(c,"Настройки","Оформление сохраняется на вашем компьютере");
-        text(c,"Стиль меню",x,53,ACCENT,w);
-        for(int i=0;i<ClientStyle.MENUS.length;i++){
-            int n=i,xx=x+(i%2)*(bw+8),yy=69+(i/2)*28;
-            var choice=ClientStyle.MENUS[i];
-            button(c,"theme"+i,choice.name(),xx,yy,bw,23,mx,my,true,i==ClientStyle.menuIndex(),()->ClientStyle.menu(n));
-            c.fill(xx+7,yy+5,xx+19,yy+18,choice.card());c.fill(xx+7,yy+5,xx+19,yy+8,choice.accent());
+        int yy=52;
+        String[] labels={"Стиль меню","Стиль границы","Закреплённые задания","Инвентарь и контейнеры","Ванильные меню","Анимации меню","Анимации границы"};
+        String[] values={ClientStyle.menu().name(),ClientStyle.wall().name(),ClientStyle.HUD_NAMES[ClientStyle.hud()],ClientStyle.containerName(),ClientStyle.vanillaMenus()?"Вкл.":"Выкл.",ClientStyle.animations()?"Вкл.":"Выкл.",ClientStyle.wallMotion()?"Вкл.":"Выкл."};
+        Runnable[] actions={()->ClientStyle.menu((ClientStyle.menuIndex()+1)%ClientStyle.MENUS.length),()->ClientStyle.wall((ClientStyle.wallIndex()+1)%ClientStyle.WALLS.length),ClientStyle::cycleHud,ClientStyle::cycleContainers,ClientStyle::toggleVanillaMenus,ClientStyle::toggleAnimations,ClientStyle::toggleWallMotion};
+        for(int i=0;i<labels.length;i++){
+            int y=yy+i*30;
+            card(c,x,y,w,25,theme.edge());text(c,labels[i],x+8,y+9,TEXT,w-bw-16);
+            button(c,"setting"+i,values[i]+"  ›",x+w-bw-4,y+2,bw,21,mx,my,true,false,actions[i]);
         }
-        text(c,"Стиль границы чанков",x,132,ACCENT,w);
-        for(int i=0;i<ClientStyle.WALLS.length;i++){
-            int n=i,xx=x+(i%2)*(bw+8),yy=148+(i/2)*28;
-            var choice=ClientStyle.WALLS[i];
-            button(c,"wall"+i,choice.name(),xx,yy,bw,23,mx,my,true,i==ClientStyle.wallIndex(),()->ClientStyle.wall(n));
-            c.fill(xx+7,yy+5,xx+19,yy+18,choice.dark()|0xff000000);c.fill(xx+7,yy+10,xx+19,yy+12,choice.glow()|0xff000000);
-        }
-        button(c,"uiMotion","Анимации меню: "+(ClientStyle.animations()?"Вкл.":"Выкл."),x,212,w,23,mx,my,true,ClientStyle.animations(),ClientStyle::toggleAnimations);
-        button(c,"wallMotion","Анимация границы: "+(ClientStyle.wallMotion()?"Вкл.":"Выкл."),x,240,w,23,mx,my,true,ClientStyle.wallMotion(),ClientStyle::toggleWallMotion);
-        button(c,"resetStyle","Вернуть оформление по умолчанию",x,276,w,21,mx,my,true,false,ClientStyle::reset);
+        button(c,"resetStyle","Вернуть оформление по умолчанию",x,272,w,23,mx,my,true,false,ClientStyle::reset);
     }
     private void profile(DrawContext c,Net.View v){
         card(c,14,14,L-26,63,ACCENT);
@@ -327,12 +339,16 @@ public final class ProgressionScreen extends Screen {
         button(c,"last","↓",x+CW-62,276,36,19,mx,my,m.mainScroll<16,false,()->m.mainScroll=16);
     }
     private static final Data.Config PREVIEW=new Data.Config();
-    private int[] pools(Net.View v,String category){return category.equals("block")?v.blockPools:category.equals("item")?v.itemPools:v.modPools;}
-    private double tierChance(Net.View v,int tier,String category){
-        int[] pools=pools(v,category),weights=v.rarityWeights;
+    private double tierChance(int[] pools,int[] weights,int tier){
         if(tier<0||tier>=4||pools[tier]<=0)return 0;
         int total=0;for(int i=0;i<4;i++)if(pools[i]>0)total+=weights[i];
         return total<=0?0:100.0*weights[tier]/total;
+    }
+    private double modChance(int[] pool){return Arrays.stream(pool).sum()>0?dev.chunkprogression.Rewards.MOD_PERCENT:0;}
+    private double tierChance(Net.View v,int tier,String category){
+        int[] vanilla=category.equals("block")?v.blockPools:v.itemPools,mod=category.equals("block")?v.modBlockPools:v.modItemPools;
+        double chance=modChance(mod)/100.0;
+        return (1-chance)*tierChance(vanilla,v.rarityWeights,tier)+chance*tierChance(mod,v.rarityWeights,tier);
     }
     private String percent(double n){return String.format(Locale.ROOT,n<.1?"%.3f%%":n<1?"%.2f%%":"%.1f%%",n);}
     private void roll(DrawContext c,Net.View v,int mx,int my){
@@ -372,14 +388,13 @@ public final class ProgressionScreen extends Screen {
             centered(c,ProgressionClient.rarityName(result.rarity()),cx,y+h+29,col,w-8);
         }else if(ProgressionClient.rollBusy())centered(c,"Открытие контейнера...",cx,y+h+17,MUTED,w-8);
         else centered(c,"Выберите контейнер",cx,y+h+17,MUTED,w-8);
-        int yy=B-55,bw=(w-12)/3;
+        int yy=B-55,bw=(w-6)/2;
         if(ProgressionClient.rolling()){
             button(c,"skipRoll","Пропустить анимацию",x,yy,w,24,mx,my,true,true,ProgressionClient::skipRoll);
         }else{
             boolean ready=!ProgressionClient.rollBusy()&&v.rolls>0;
-            button(c,"rollBlock","Блоки Minecraft",x,yy,bw,24,mx,my,ready,false,()->ProgressionClient.startRoll("block"));
-            button(c,"rollItem","Предметы Minecraft",x+bw+6,yy,bw,24,mx,my,ready,false,()->ProgressionClient.startRoll("item"));
-            button(c,"rollMod","Предметы модов",x+2*(bw+6),yy,w-2*(bw+6),24,mx,my,ready,false,()->ProgressionClient.startRoll("mod"));
+            button(c,"rollBlock","Блоки",x,yy,bw,24,mx,my,ready,false,()->ProgressionClient.startRoll("block"));
+            button(c,"rollItem","Предметы",x+bw+6,yy,w-bw-6,24,mx,my,ready,false,()->ProgressionClient.startRoll("item"));
         }
         button(c,"buyRoll","Купить крутку · "+v.rollCost+" КС",x,yy+29,w,22,mx,my,v.coins>=v.rollCost&&!ProgressionClient.rollBusy(),false,()->ProgressionClient.request(new Net.Request("buy_roll")));
     }
@@ -387,13 +402,13 @@ public final class ProgressionScreen extends Screen {
         int x=L+9,w=CW-18,box=(w-9)/4;
         for(int i=0;i<4;i++){
             int xx=x+i*(box+3),col=ProgressionClient.rarityColor(i);double block=tierChance(v,i,"block"),item=tierChance(v,i,"item");
-            card(c,xx,T+45,box,54,col);
-            text(c,ProgressionClient.rarityName(i),xx+6,T+51,col,box-10);
-            text(c,"Блок: "+percent(block),xx+6,T+64,TEXT,box-10);
-            text(c,"Предм: "+percent(item),xx+6,T+76,MUTED,box-10);
-            text(c,"Моды: "+percent(tierChance(v,i,"mod")),xx+6,T+88,TEXT,box-10);
+            card(c,xx,T+45,box,48,col);
+            centered(c,ProgressionClient.rarityName(i),xx+box/2,T+52,col,box-8);
+            if(Math.abs(block-item)<.005)centered(c,percent(block),xx+box/2,T+70,TEXT,box-8);
+            else{centered(c,percent(block)+" / "+percent(item),xx+box/2,T+70,TEXT,box-4);centered(c,"блок / предмет",xx+box/2,T+82,MUTED,box-6);}
         }
-        text(c,"Получено: "+v.totalRolls+"   ·   История с версии 0.2.0",x,T+108,TEXT,w);
+        double mb=modChance(v.modBlockPools),mi=modChance(v.modItemPools);
+        text(c,"Модовые награды: "+(mb==mi?percent(mb):percent(mb)+" / "+percent(mi))+"    ·    Получено: "+v.totalRolls,x,T+104,TEXT,w);
         List<Map.Entry<String,Data.RollRecord>> history=new ArrayList<>(v.rollHistory.entrySet());
         history.sort(Comparator.<Map.Entry<String,Data.RollRecord>>comparingInt(e->e.getValue().rarity).reversed().thenComparing(e->ProgressionClient.itemName(e.getKey())));
         int rows=5,max=Math.max(0,history.size()-rows);m.statsScroll=Math.max(0,Math.min(max,m.statsScroll));
@@ -401,11 +416,8 @@ public final class ProgressionScreen extends Screen {
         for(int i=0;i<rows&&m.statsScroll+i<history.size();i++){
             var e=history.get(m.statsScroll+i);Data.RollRecord r=e.getValue();int yy=T+125+i*33;int col=ProgressionClient.rarityColor(r.rarity);
             card(c,x,yy,w-7,31,col);c.drawItem(ProgressionClient.stack(e.getKey()),x+7,yy+6);
-            String category=dev.chunkprogression.Rewards.category(Identifier.of(e.getKey()),r.blocks);
-            int[] pools=pools(v,category);
-            int tier=Math.max(0,Math.min(3,r.rarity));double chance=pools[tier]>0?tierChance(v,tier,category)/pools[tier]:0;
             text(c,ProgressionClient.itemName(e.getKey())+" ×"+r.count,x+28,yy+5,TEXT,w-40);
-            text(c,ProgressionClient.rarityName(r.rarity)+" · "+percent(chance)+" на предмет",x+28,yy+17,col,w-40);
+            text(c,ProgressionClient.rarityName(r.rarity)+(e.getKey().startsWith("minecraft:")?"":" · Мод"),x+28,yy+17,col,w-40);
         }
         scrollbar(c,L+CW-12,T+125,166,m.statsScroll,max,rows,n->m.statsScroll=n);
     }
@@ -490,28 +502,28 @@ public final class ProgressionScreen extends Screen {
         r.quote=f==null?Territory.quote(v.nextCost,v.increment,v.cap,1,0,v.profile.landBonus()):f.cost()-f.paid();
         ProgressionClient.request(r);
     }
+    private void numeric(DrawContext c,String key,String label,String action,int initial,int max,int x,int y,int w,int mx,int my){
+        text(c,label,x+3,y+7,TEXT,110);
+        int fx=x+115,fw=w-218;
+        TextFieldWidget field=adminFields.computeIfAbsent(key,k->{
+            TextFieldWidget f=new TextFieldWidget(textRenderer,fx,y,fw,23,Text.literal(label));
+            f.setMaxLength(7);f.setTextPredicate(value->value.matches("[0-9]{0,7}"));f.setText(Integer.toString(initial));return f;
+        });
+        field.setX(fx);field.setY(y);field.setWidth(fw);field.render(c,mx,my,0);
+        int value;try{value=Integer.parseInt(field.getText());}catch(NumberFormatException ex){value=0;}
+        final int n=value;
+        button(c,key+"submit",action.equals("admin_main_at")?"Выполнить":action.equals("admin_chunks")?"Открыть":"Выдать",x+w-98,y,98,23,mx,my,n>0&&n<=max,false,()->action(action,action.equals("admin_main_at")?n:0,n));
+    }
     private void admin(DrawContext c,Net.View v,int mx,int my){
         heading(c,"Разработчик","Доступ только для оператора");
         int x=L+9,w=CW-18,y=T+44,bw=(w-8)/3;
         button(c,"reveal",m.showLocked?"Скрыть закрытые задания":"Показать все главные задания",x,y,w,24,mx,my,true,m.showLocked,()->{m.showLocked=!m.showLocked;if(m.showLocked){m.tab=MAIN;m.mainScroll=0;}});
-        y+=30;
-        button(c,"xpMinus","−100 XP",x,y,bw,23,mx,my,true,false,()->adminXp=Math.max(100,adminXp-100));
-        button(c,"xpAmount","Выдать "+adminXp+" XP",x+bw+4,y,bw,23,mx,my,true,false,()->{Net.Request r=new Net.Request("admin_xp");r.amount=adminXp;ProgressionClient.request(r);});
-        button(c,"xpPlus","+100 XP",x+2*(bw+4),y,bw,23,mx,my,true,false,()->adminXp=Math.min(1000000,adminXp+100));
+        y+=30;numeric(c,"xp","Опыт (XP)","admin_xp",100,1000000,x,y,w,mx,my);
+        y+=29;numeric(c,"coins","Космоны (КС)","admin_coins",500,1000000,x,y,w,mx,my);
+        y+=29;numeric(c,"chunks","Число чанков","admin_chunks",1,32,x,y,w,mx,my);
+        y+=29;numeric(c,"mission","Номер задания","admin_main_at",Math.min(100,v.main+1),100,x,y,w,mx,my);
         y+=29;button(c,"dailyRefresh","Обновить ежедневные",x,y,w,23,mx,my,true,false,()->ProgressionClient.request(new Net.Request("admin_daily")));
-        y+=29;if(adminMission==0)adminMission=Math.min(100,v.main+1);
-        button(c,"missionMinus","‹",x,y,bw,23,mx,my,true,false,()->adminMission=Math.max(1,adminMission-1));
-        button(c,"mainDone","Выполнить #"+adminMission,x+bw+4,y,bw,23,mx,my,true,false,()->{Net.Request r=new Net.Request("admin_main_at");r.index=adminMission;ProgressionClient.request(r);adminMission=Math.min(100,adminMission+1);});
-        button(c,"missionPlus","›",x+2*(bw+4),y,bw,23,mx,my,true,false,()->adminMission=Math.min(100,adminMission+1));
-        y+=29;for(int i=0;i<3;i++){int idx=i;button(c,"dailyDone"+i,"Ежедневное "+(i+1),x+i*(bw+4),y,bw,23,mx,my,i<v.daily.size()&&!v.daily.get(i).complete,false,()->{Net.Request r=new Net.Request("admin_complete");r.index=idx;ProgressionClient.request(r);});}
-        y+=29;
-        button(c,"chunkMinus","−1",x,y,bw,23,mx,my,true,false,()->adminChunks=Math.max(1,adminChunks-1));
-        button(c,"chunkOpen","Открыть "+adminChunks,x+bw+4,y,bw,23,mx,my,true,false,()->{Net.Request r=new Net.Request("admin_chunks");r.amount=adminChunks;ProgressionClient.request(r);});
-        button(c,"chunkPlus","+1",x+2*(bw+4),y,bw,23,mx,my,true,false,()->adminChunks=Math.min(32,adminChunks+1));
-        y+=29;
-        button(c,"ksMinus","−500 КС",x,y,bw,23,mx,my,adminCoins>500,false,()->adminCoins-=500);
-        button(c,"ksGive","Выдать "+adminCoins+" КС",x+bw+4,y,bw,23,mx,my,true,false,()->action("admin_coins",0,adminCoins));
-        button(c,"ksPlus","+500 КС",x+2*(bw+4),y,bw,23,mx,my,adminCoins<1000000,false,()->adminCoins+=500);
+        y+=29;for(int i=0;i<3;i++){int idx=i;button(c,"dailyDone"+i,"Ежедневное "+(i+1),x+i*(bw+4),y,bw,23,mx,my,i<v.daily.size()&&!v.daily.get(i).complete,false,()->action("admin_complete",idx,0));}
     }
     private static List<String> changelogLines(){
         try(var stream=ProgressionScreen.class.getResourceAsStream("/assets/chunkprogression/changelog.txt")){
@@ -543,6 +555,13 @@ public final class ProgressionScreen extends Screen {
     @Override public boolean mouseClicked(double mouseX,double mouseY,int button){
         double x=lx(mouseX),y=ly(mouseY);
         if(button==0){
+            if(adminVisible){
+                for(TextFieldWidget field:adminFields.values())if(inside(x,y,field.getX(),field.getY(),field.getWidth(),field.getHeight())){
+                    if(focusedField!=null)focusedField.setFocused(false);
+                    focusedField=field;field.setFocused(true);field.mouseClicked(x,y,button);return true;
+                }
+            }
+            if(focusedField!=null){focusedField.setFocused(false);focusedField=null;}
             if(scrollArea!=null&&inside(x,y,scrollArea.x,scrollArea.y,scrollArea.w,scrollArea.h)){scrollDrag=true;setScroll(y);return true;}
             if(mapEnabled&&sliderMax>0&&inside(x,y,sliderX-4,sliderY-6,sliderW+8,18)){sliderDrag=true;setSlider(x);return true;}
             if(mapEnabled&&inside(x,y,mapX,mapY,mapW,mapH)){mapDrag=true;downX=x;downY=y;travel=0;return true;}
@@ -610,12 +629,12 @@ public final class ProgressionScreen extends Screen {
     }
     private void completion(DrawContext c,Net.View v){
         int x=L+10,w=CW-20;
-        heading(c,"Статистика прохождения","Личный прогресс и достижения команды");
+        title(c,"Прохождение на 100%",L+9,T+7);
         double score=Campaign.completion(v.main,v.step,v.archive.size(),v.siteCount);
         card(c,x,57,w,61,ACCENT);
         centered(c,String.format(Locale.ROOT,"%.1f%%",score>=100?100:Math.floor(score*10)/10),x+w/2,70,score>=100?GOLD:TEXT,w-10);
         bar(c,x+12,92,w-24,10,(long)Math.round(score*100),10000,GREEN);
-        String[] names={"Главные задания · лично","Сюжетные задания · команда","Записи архива · команда","Типы структур · команда"};
+        String[] names={"Главные задания","Сюжетные задания","Записи архива","Типы структур"};
         int[] values={v.main,v.step,v.archive.size(),v.siteCount},max={100,50,50,Campaign.SITE.length};
         int[] cols={GOLD,ACCENT,0xff71d6ff,GREEN};
         for(int i=0;i<4;i++){
@@ -624,7 +643,7 @@ public final class ProgressionScreen extends Screen {
             text(c,values[i]+" / "+max[i],x+w-74,y,TEXT,72);
             bar(c,x,y+15,w,6,values[i],max[i],cols[i]);
         }
-        text(c,"Каждый раздел даёт до 25% общего прогресса.",x,285,MUTED,w);
+
     }
     private String storyGoal(Campaign.Task task){
         return switch(task.kind()){

@@ -19,19 +19,13 @@ abstract class TitleThemeMixin extends Screen {
     protected TitleThemeMixin(Text title){super(title);}
     @Inject(method="renderPanoramaBackground",at=@At("HEAD"),cancellable=true)
     private void progression$sky(DrawContext c,float delta,CallbackInfo ci){
-        float ratio=Math.max(width/720f,height/420f);
-        int w=(int)Math.ceil(720*ratio),h=(int)Math.ceil(420*ratio);
-        c.drawTexture(CP_SKY,(width-w)/2,(height-h)/2,w,h,0f,0f,720,420,720,420);
-        var theme=ClientStyle.menu();
-        c.fillGradient(0,0,width,height,theme.top(),theme.bottom());
-        ProgressionScreen.sky(c,width,height,theme.accent(),System.nanoTime());
-        int cx=width/2,top=height/4+39,bottom=Math.min(height-17,top+144);
-        c.fillGradient(cx-112,top,cx+112,bottom,theme.panel(),theme.shade());
-        c.fill(cx-112,top,cx+112,top+1,theme.accent());
+        if(!ClientStyle.vanillaMenus())return;
+        dev.chunkprogression.client.VanillaUi.background(c,width,height,ClientStyle.menu(),false);
         ci.cancel();
     }
     @Redirect(method="render",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/LogoDrawer;draw(Lnet/minecraft/client/gui/DrawContext;IF)V"))
     private void progression$logo(LogoDrawer logo,DrawContext c,int w,float alpha){
+        if(!ClientStyle.vanillaMenus()){logo.draw(c,w,alpha);return;}
         int cy=Math.max(19,height/4-16),a=Math.max(4,(int)(alpha*255));
         c.getMatrices().push();c.getMatrices().translate(w/2f,cy,0);
         float scale=Math.min(2.6f,(w-24f)/Math.max(1,textRenderer.getWidth("CHUNK PROGRESSION")));
@@ -40,5 +34,5 @@ abstract class TitleThemeMixin extends Screen {
         c.drawCenteredTextWithShadow(textRenderer,"M I N E C R A F T",w/2,cy+25,(a<<24)|0xa99ac7);
     }
     @Redirect(method="render",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screen/SplashTextRenderer;render(Lnet/minecraft/client/gui/DrawContext;ILnet/minecraft/client/font/TextRenderer;I)V"))
-    private void progression$quietSplash(SplashTextRenderer splash,DrawContext c,int w,TextRenderer font,int alpha){}
+    private void progression$quietSplash(SplashTextRenderer splash,DrawContext c,int w,TextRenderer font,int alpha){if(!ClientStyle.vanillaMenus())splash.render(c,w,font,alpha);}
 }

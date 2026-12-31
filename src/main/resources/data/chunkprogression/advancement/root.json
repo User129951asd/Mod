@@ -1,0 +1,29 @@
+{
+  "criteria": {
+    "complete": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "complete"
+    ]
+  ],
+  "display": {
+    "icon": {
+      "id": "chunkprogression:artifact_0",
+      "count": 1
+    },
+    "title": {
+      "text": "Chunk Progression"
+    },
+    "description": {
+      "text": "Откройте меню заданий клавишей G."
+    },
+    "frame": "task",
+    "show_toast": false,
+    "announce_to_chat": false,
+    "hidden": false,
+    "background": "chunkprogression:textures/gui/nebula.png"
+  }
+}

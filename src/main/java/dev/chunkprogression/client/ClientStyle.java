@@ -22,8 +22,8 @@ public final class ClientStyle {
     };
     private static final Gson JSON=new Gson();
     private static final class Preferences {
-        int menu,wall;
-        boolean animations=true,wallMotion=true;
+        int menu,wall,hud,containers;
+        boolean animations=true,wallMotion=true,vanillaMenus=true;
     }
     private static Preferences current=new Preferences();
     private static Path path(){return FabricLoader.getInstance().getConfigDir().resolve("chunkprogression-client.json");}
@@ -34,6 +34,7 @@ public final class ClientStyle {
             }
         }catch(Exception e){dev.chunkprogression.ChunkProgression.LOG.warn("Invalid client style preferences",e);}
         current.menu=Math.max(0,Math.min(MENUS.length-1,current.menu));current.wall=Math.max(0,Math.min(WALLS.length-1,current.wall));
+        current.hud=Math.max(0,Math.min(3,current.hud));current.containers=Math.max(0,Math.min(5,current.containers));
     }
     private static void save(){
         try{
@@ -53,6 +54,14 @@ public final class ClientStyle {
     public static void wall(int n){current.wall=Math.max(0,Math.min(WALLS.length-1,n));save();}
     public static void toggleAnimations(){current.animations=!current.animations;save();}
     public static void toggleWallMotion(){current.wallMotion=!current.wallMotion;save();}
+    public static final String[] HUD_NAMES={"Космический","Прозрачный","Компактный","Минималистичный"};
+    public static int hud(){return current.hud;}
+    public static void cycleHud(){current.hud=(current.hud+1)%HUD_NAMES.length;save();}
+    public static boolean vanillaMenus(){return current.vanillaMenus;}
+    public static void toggleVanillaMenus(){current.vanillaMenus=!current.vanillaMenus;save();}
+    public static String containerName(){return current.containers==0?"Как меню":current.containers==5?"Ванильный":MENUS[current.containers-1].name();}
+    public static Theme containerTheme(){return current.containers==5?null:current.containers==0?menu():MENUS[current.containers-1];}
+    public static void cycleContainers(){current.containers=(current.containers+1)%6;save();}
     public static void reset(){current=new Preferences();save();}
     public static int mix(int a,int b,double t){
         t=Math.max(0,Math.min(1,t));int out=0;

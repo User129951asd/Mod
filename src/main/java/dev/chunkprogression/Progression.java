@@ -32,15 +32,16 @@ public final class Progression {
     private final Data state;
     private final Config config;
     private final Map<UUID,Last> last=new HashMap<>();
-    private final Map<UUID,Break> breaking=new HashMap<>();
+    public final MiningScope<ServerPlayerEntity> miningScope=new MiningScope<>();
+    private int opening;
+    private final Map<UUID,Long> impactTimes=new HashMap<>();
     private final Map<UUID,Long> requestTicks=new HashMap<>();
-    private List<List<Item>> blockRewardPools,itemRewardPools,modRewardPools;
+    private List<List<Item>> blockRewardPools,itemRewardPools,modBlockPools,modItemPools;
     private final Random random=new Random();
     private long tick;
     private boolean dirty;
 
     private record Last(String dim,double x,double y,double z,boolean sneaking){}
-    private record Break(BlockPos pos,String block,boolean natural){}
     public Progression(MinecraftServer server){
         this.server=server;
         savePath=server.getSavePath(WorldSavePath.ROOT).resolve("chunkprogression/state.json");
@@ -51,7 +52,7 @@ public final class Progression {
             int previousBaseXp=existed?config.baseXp:100,previousXpIncrement=existed?config.xpIncrement:35;
             state=Store.read(savePath,Data.class,new Data());
             if(state.version<3&&java.nio.file.Files.exists(savePath))state.legacy=true;
-            if(state.version<1||state.version>6)throw new IOException("Unsupported save format "+state.version);
+            if(state.version<1||state.version>7)throw new IOException("Unsupported save format "+state.version);
             if(state.version==1&&java.nio.file.Files.exists(savePath)){
                 Path backup=savePath.resolveSibling("state-pre-0.2.0.json");
                 if(!java.nio.file.Files.exists(backup))java.nio.file.Files.copy(savePath,backup);
@@ -69,7 +70,7 @@ public final class Progression {
             }
             if(state.legacy)for(Region r:state.worlds.values())r.compactLayout=true;
             for(Player owner:state.players.values())if(owner.recentDailies==null)owner.recentDailies=new ArrayList<>();
-            state.version=6;
+            state.version=7;
         } catch(IOException e){throw new IllegalStateException("Chunk Progression: refusing to overwrite unreadable data",e);}
     }
     public void start(){
@@ -93,6 +94,7 @@ public final class Progression {
         Region r=state.worlds.get(id(w));
         return r==null||!r.initialized||r.isOpen(pos.getX()>>4,pos.getZ()>>4);
     }
+    public boolean canModify(ServerWorld w,BlockPos pos){return opening>0||!w.getServer().isOnThread()||open(w,pos);}
     public boolean allowed(ServerWorld w,double x,double z){
         Region r=state.worlds.get(id(w));if(r==null||!r.initialized)return true;
         return Boundary.allowed(r,x,z,.29);
@@ -108,7 +110,7 @@ public final class Progression {
     private void scan(ServerWorld w,Region r,int cx,int cz){
         if(r.isOpen(cx,cz))return;
         WorldChunk c=w.getChunk(cx,cz);
-        if(r.initialized&&!state.legacy)Sites.build(w,r,cx,cz);
+        if(r.initialized&&!state.legacy){opening++;try{Sites.build(w,r,cx,cz);}finally{opening--;}}
         r.markers.remove(key(cx,cz));if(!state.legacy)sites.expand(w,r,cx,cz);
         NaturalChunk n=new NaturalChunk();n.minY=w.getBottomY();
         BlockPos.Mutable pos=new BlockPos.Mutable();
@@ -145,10 +147,19 @@ public final class Progression {
         if(old==null||old.getBlock()==updated.getBlock())return;
         Region r=state.worlds.get(id(w));if(r==null)return;
         NaturalChunk n=r.open.get(key(pos.getX()>>4,pos.getZ()>>4));
-        if(n!=null&&n.remove(pos.getX(),pos.getY(),pos.getZ())){
-            String blockId=Registries.BLOCK.getId(old.getBlock()).toString();
-            r.adjust(blockId,-1);n.counts.computeIfPresent(blockId,(k,value)->value<=1?null:value-1);dirty=true;
-        }
+        boolean natural=n!=null&&n.remove(pos.getX(),pos.getY(),pos.getZ());
+        String blockId=Registries.BLOCK.getId(old.getBlock()).toString();
+        if(natural){r.adjust(blockId,-1);n.counts.computeIfPresent(blockId,(k,value)->value<=1?null:value-1);dirty=true;}
+        ServerPlayerEntity p=miningScope.current();
+        if(p==null||p.getServerWorld()!=w||!open(w,pos)||opening>0||!(updated.isAir()||!updated.getFluidState().isEmpty()))return;
+        Player d=data(p);
+        if(old.isOf(Blocks.WHEAT)&&old.get(CropBlock.AGE)==7&&d.profile.has(32))give(p,Items.WHEAT,1);
+        if(!natural)return;
+        if(!p.isCreative())mining(p,old);
+        for(Quest task:d.daily)if(task.kind.equals("excavate"))task.add(1);
+        if(d.active!=null&&"mine".equals(d.active.kind)&&d.active.target.equals(blockId))d.active.add(1);
+        for(Quest q:d.daily)if("mine".equals(q.kind)&&q.target.equals(blockId)&&(q.dimension.isEmpty()||q.dimension.equals(id(w))))q.add(1);
+        dirty=true;check(p,d);
     }
     private BlockPos safeAt(ServerWorld w,int x,int z){
         int y=w.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES,x,z);
@@ -214,8 +225,13 @@ public final class Progression {
         Player d=data(p);ServerWorld w=p.getServerWorld();
         if(!region(w).initialized)initialize(w,p.getBlockPos(),w==server.getOverworld());
         syncStory(d);boundary(p);ensureQuests(p,d);send(p);
+        if(!d.menuHintSeen){
+            p.sendMessage(Text.literal("§d[Chunk Progression] §fНажмите G, чтобы открыть меню заданий."),false);
+            d.menuHintSeen=true;dirty=true;save();
+        }
+        advancements(p,d);
     }
-    public void leave(ServerPlayerEntity p){catches.remove(p.getUuid());last.remove(p.getUuid());breaking.remove(p.getUuid());requestTicks.remove(p.getUuid());save();}
+    public void leave(ServerPlayerEntity p){catches.remove(p.getUuid());last.remove(p.getUuid());impactTimes.remove(p.getUuid());requestTicks.remove(p.getUuid());save();}
     private void boundary(ServerPlayerEntity p){
         ServerWorld w=p.getServerWorld();Region r=region(w);
         if(!r.initialized)initialize(w,p.getBlockPos(),w==server.getOverworld());
@@ -231,21 +247,16 @@ public final class Progression {
         last.put(p.getUuid(),new Last(dim,p.getX(),p.getY(),p.getZ(),p.isSneaking()));
     }
     public boolean beforeBreak(ServerPlayerEntity p,ServerWorld w,BlockPos pos,BlockState st){
-        if(!open(w,pos))return false;
-        Region r=region(w);
-        NaturalChunk n=r.open.get(key(pos.getX()>>4,pos.getZ()>>4));
-        breaking.put(p.getUuid(),new Break(pos.toImmutable(),Registries.BLOCK.getId(st.getBlock()).toString(),n!=null&&n.natural(pos.getX(),pos.getY(),pos.getZ())));
-        return true;
+        return open(w,pos);
     }
-    public void afterBreak(ServerPlayerEntity p,BlockPos pos,BlockState st){
-        Break b=breaking.remove(p.getUuid());if(b==null||!b.pos.equals(pos))return;
-        if(st.isOf(Blocks.WHEAT)&&st.get(CropBlock.AGE)==7&&data(p).profile.has(32))give(p,Items.WHEAT,1);
-        if(!b.natural)return;if(!p.isCreative())mining(p,st);
-        for(Quest task:data(p).daily)if(task.kind.equals("excavate"))task.add(1);
-        Player d=data(p);
-        if(d.active!=null&&"mine".equals(d.active.kind)&&d.active.target.equals(b.block))d.active.add(1);
-        for(Quest q:d.daily)if("mine".equals(q.kind)&&q.target.equals(b.block)&&(q.dimension.isEmpty()||q.dimension.equals(id(p.getServerWorld()))))q.add(1);
-        dirty=true;check(p,d);
+    public void itemImpact(net.minecraft.entity.Entity entity,boolean x,boolean z){
+        long now=System.currentTimeMillis();Long previous=impactTimes.get(entity.getUuid());
+        if(previous!=null&&now-previous<350)return;
+        if(impactTimes.size()>512)impactTimes.entrySet().removeIf(e->now-e.getValue()>2000);
+        impactTimes.put(entity.getUuid(),now);
+        double bx=x?Math.rint(entity.getX()/16)*16:entity.getX(),bz=z?Math.rint(entity.getZ()/16)*16:entity.getZ();
+        for(ServerPlayerEntity p:server.getPlayerManager().getPlayerList())if(p.getWorld()==entity.getWorld()&&p.squaredDistanceTo(entity)<64*64)
+            notice(p,"impact",bx+","+entity.getY()+","+bz+","+(x?"x":"z"),"",0);
     }
     private int stat(ServerPlayerEntity p,Identifier id){return p.getStatHandler().getStat(Stats.CUSTOM.getOrCreateStat(id));}
     private Item item(String id){Identifier i=Identifier.tryParse(id);return i!=null&&Registries.ITEM.containsId(i)?Registries.ITEM.get(i):Items.AIR;}
@@ -390,7 +401,7 @@ public final class Progression {
         if(held(p,"ladder")>0||p.isClimbing())choices.add(dailyQuest(p,d,"climb","",DailyTasks.amount(random,12,40+tier*6)));
         choices.add(dailyQuest(p,d,"walk","",DailyTasks.amount(random,140,360+tier*30)));
         choices.add(dailyQuest(p,d,"sprint","",DailyTasks.amount(random,90,220+tier*20)));
-        choices.add(dailyQuest(p,d,"sneakwalk","",DailyTasks.amount(random,20,65+tier*5)));
+        if(choices.size()<3)choices.add(dailyQuest(p,d,"jump","",DailyTasks.amount(random,20,45)));
         return choices;
     }
     private List<Quest> generate(ServerPlayerEntity p,Player d){
@@ -407,6 +418,16 @@ public final class Progression {
         }
     }
     private void dailyAvailability(ServerPlayerEntity p,Player d){
+        for(int i=0;i<d.daily.size();i++){
+            Quest old=d.daily.get(i);
+            if(old.complete||!old.kind.equals("sneakwalk"))continue;
+            Set<String> used=new HashSet<>();for(Quest q:d.daily)used.add(DailyTasks.key(q));
+            var available=dailyChoices(p,d).stream().filter(q->!used.contains(DailyTasks.key(q))).toList();
+            var fresh=DailyTasks.select(available,d.recentDailies,random);
+            Quest replacement=fresh.isEmpty()?dailyQuest(p,d,"jump","",DailyTasks.amount(random,20,45)):fresh.getFirst();
+            d.daily.set(i,replacement);DailyTasks.remember(d.recentDailies,List.of(replacement));dirty=true;
+        }
+
         // Shared resources may have been mined by another player. Replace an impossible daily mining task.
         for(int i=0;i<d.daily.size();i++){
             Quest q=d.daily.get(i);
@@ -454,7 +475,7 @@ public final class Progression {
                 Player d=data(p);ensureQuests(p,d);
                 update(p,d,d.active);for(Quest q:d.daily)update(p,d,q);
                 check(p,d);if(tick%20==0)dailyAvailability(p,d);
-                if(tick%20==0){second(p,d);send(p);}
+                if(tick%20==0){second(p,d);advancements(p,d);send(p);}
             }
         }
         if(tick%100==0)save();
@@ -485,7 +506,8 @@ public final class Progression {
         v.prizePending=!d.prize.isEmpty();v.recallLeft=Math.max(0,300000-(System.currentTimeMillis()-a.lastRecall));v.siteCount=story.discovered.size();v.totalRolls=d.totalRolls;v.rollHistory=d.rollHistory;v.rarityWeights=a.weights(config.weights());
         ensureRewardPools();
         v.blockPools=blockRewardPools.stream().mapToInt(List::size).toArray();
-        v.itemPools=itemRewardPools.stream().mapToInt(List::size).toArray();v.modPools=modRewardPools.stream().mapToInt(List::size).toArray();
+        v.itemPools=itemRewardPools.stream().mapToInt(List::size).toArray();v.modPools=modBlockPools.stream().mapToInt(List::size).toArray();
+        v.modBlockPools=v.modPools;v.modItemPools=modItemPools.stream().mapToInt(List::size).toArray();
         Map<String,List<String>> opened=new HashMap<>();Map<String,Map<String,Net.FundView>> funds=new HashMap<>();
         for(var e:state.worlds.entrySet()){
             opened.put(e.getKey(),new ArrayList<>(e.getValue().open.keySet()));
@@ -533,10 +555,10 @@ public final class Progression {
     }
     private void ensureRewardPools(){
         if(blockRewardPools!=null)return;
-        blockRewardPools=newPools(); itemRewardPools=newPools(); modRewardPools=newPools();
+        blockRewardPools=newPools(); itemRewardPools=newPools(); modBlockPools=newPools();modItemPools=newPools();
         for(Item i:Registries.ITEM){
             String category=Rewards.category(Registries.ITEM.getId(i),i instanceof BlockItem);
-            if(Rewards.eligible(i,category))(category.equals("block")?blockRewardPools:category.equals("item")?itemRewardPools:modRewardPools).get(Rewards.tier(i)).add(i);
+            if(Rewards.eligible(i,category))(category.equals("block")?blockRewardPools:category.equals("item")?itemRewardPools:i instanceof BlockItem?modBlockPools:modItemPools).get(Rewards.tier(i)).add(i);
         }
     }
     private List<List<Item>> newPools(){return List.of(new ArrayList<>(),new ArrayList<>(),new ArrayList<>(),new ArrayList<>());}
@@ -549,7 +571,10 @@ public final class Progression {
         Player d=data(p);if(d.rolls<=0){notice(p,"error","Нет доступных круток","",0);return;}
         if(!d.prize.isEmpty()){notice(p,"error","Дождитесь завершения рулетки","",0);return;}
         ensureRewardPools();
-        List<List<Item>> pools=category.equals("block")?blockRewardPools:category.equals("item")?itemRewardPools:modRewardPools;
+        List<List<Item>> pools=category.equals("block")?blockRewardPools:itemRewardPools;
+        List<List<Item>> mod=category.equals("block")?modBlockPools:modItemPools;
+        if(Rewards.chooseMod(random,mod.stream().anyMatch(list->!list.isEmpty())))pools=mod;
+        if(pools.stream().allMatch(List::isEmpty))pools=category.equals("block")?blockRewardPools:itemRewardPools;
         int rarity=rarity(pools,d);
         if(rarity<0){notice(p,"error","Нет подходящих наград","",0);return;}
         List<Item> pool=pools.get(rarity);Item chosen=pool.get(random.nextInt(pool.size()));
@@ -620,7 +645,7 @@ public final class Progression {
                 case "admin_coins" -> {if(p.hasPermissionLevel(2)&&req.amount>0){Player d=data(p);d.credit(Math.min(1000000,req.amount));dirty=true;save();notice(p,"quest","Баланс: "+d.coins+" КС","",0);}}
                 case "roll_block" -> roll(p,"block");
                 case "roll_item" -> roll(p,"item");
-                case "roll_mod" -> roll(p,"mod");
+                case "roll_mod" -> {notice(p,"error","Используйте обычные контейнеры","",0);return;}
                 case "recall" -> recall(p);
                 case "admin_xp" -> adminXp(p,req.amount);
                 case "admin_daily" -> refresh(p);
@@ -631,6 +656,23 @@ public final class Progression {
             }
             send(p);
         }catch(RuntimeException e){ChunkProgression.LOG.warn("Rejected progression request",e);}
+    }
+    private void grant(ServerPlayerEntity p,String name,boolean condition){
+        if(!condition)return;
+        var entry=server.getAdvancementLoader().get(Relics.id(name));
+        if(entry!=null&&!p.getAdvancementTracker().getProgress(entry).isDone())p.getAdvancementTracker().grantCriterion(entry,"complete");
+    }
+    private void advancements(ServerPlayerEntity p,Player d){
+        Campaign c=state.story;
+        int chunks=state.worlds.values().stream().mapToInt(r->r.open.size()).sum(),skills=d.profile.skills.size();
+        grant(p,"root",true);
+        grant(p,"frontier",chunks>=25);grant(p,"horizon",chunks>=100);
+        grant(p,"questmaster",d.main>=30);grant(p,"century",d.main>=100);
+        grant(p,"collector",c.discovered.size()>=15);grant(p,"all_sites",c.discovered.size()>=Campaign.SITE.length);
+        grant(p,"signal",c.step>=25);grant(p,"finale",c.step>=50);
+        grant(p,"scholar",skills>=20);grant(p,"mastery",skills>=60);
+        grant(p,"legend",d.rollHistory.values().stream().anyMatch(r->r.rarity==3));
+        grant(p,"completion",Campaign.completion(d.main,c.step,c.archive.size(),c.discovered.size())>=100);
     }
     private final Sites sites=new Sites();
     private final Map<UUID,Integer> catches=new HashMap<>();

@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Persistent server state; serialized without Minecraft runtime objects. */
 public final class Data {
-    public int version = 6;
+    public int version = 7;
     public boolean legacy;
     public Campaign story=new Campaign();
     public long day = Long.MIN_VALUE;
@@ -62,6 +62,7 @@ public final class Data {
         public List<String> recentDailies = new ArrayList<>();
         public long day = Long.MIN_VALUE;
         public boolean starterGiven=false;
+        public boolean menuHintSeen=false;
         public int awardXp(int amount, Config cfg) {
             if (amount <= 0 || level >= (profile.unbound?Integer.MAX_VALUE:100)) return 0;
             long pool=(long)xp+amount;

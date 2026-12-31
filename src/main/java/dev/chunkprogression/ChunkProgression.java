@@ -34,9 +34,6 @@ public final class ChunkProgression implements ModInitializer {
             if(engine==null||!(player instanceof ServerPlayerEntity sp)||!(world instanceof ServerWorld sw))return true;
             return engine.beforeBreak(sp,sw,pos,state);
         });
-        PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,entity)->{
-            if(engine!=null&&player instanceof ServerPlayerEntity sp)engine.afterBreak(sp,pos,state);
-        });
         AttackBlockCallback.EVENT.register((player,world,hand,pos,direction)->{
             if(engine!=null&&world instanceof ServerWorld sw&&!engine.open(sw,pos))return ActionResult.FAIL;
             return ActionResult.PASS;

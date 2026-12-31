@@ -37,7 +37,7 @@ public final class Net {
         public long coins,nextCost,day,ticksUntilDawn,totalRolls;
         public int pinnedDailies,rollCost; public long recallLeft; public int siteCount; public boolean prizePending;
         public boolean pinMain,daylightCycle=true;
-        public int[] rarityWeights={780,180,35,5},blockPools={0,0,0,0},itemPools={0,0,0,0},modPools={0,0,0,0};
+        public int[] rarityWeights={780,180,35,5},blockPools={0,0,0,0},itemPools={0,0,0,0},modPools={0,0,0,0},modBlockPools={0,0,0,0},modItemPools={0,0,0,0};
         public Map<String,Data.RollRecord> rollHistory=Map.of();
         public boolean admin;
         public Map<String,List<String>> footprints=new HashMap<>();public String bearing="";public int pending;public boolean legacy;public Campaign.Profile profile; public int step,ending,progress,online,votes[],route[];public boolean voted;
