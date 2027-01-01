@@ -133,13 +133,13 @@ public final class ProgressionScreen extends Screen {
         int mx=(int)Math.floor((mouseX-ox)/scale),my=(int)Math.floor((mouseY-oy)/scale);
         if(parent!=null)VanillaUi.background(c,width,height,theme,false);else c.fill(0,0,width,height,0x24000000); // keep the world visible around the centered panel
         c.getMatrices().push();c.getMatrices().translate(ox,oy,0);c.getMatrices().scale((float)scale,(float)scale,1);
+        Net.View v=ProgressionClient.view;
         if(parent==null){
         c.fill(-2,-2,W+2,H+2,theme.edge());
         c.drawTexture(NEBULA,0,0,W,H,0f,0f,720,420,720,420);
         c.fillGradient(0,0,W,H,theme.top(),theme.bottom());
         sky(c,W,H,ACCENT,now);
         c.fill(8,8,L-6,H-8,theme.shade());c.fill(L-3,8,W-8,H-8,PANEL);
-        Net.View v=ProgressionClient.view;
         if(v!=null){
             if((m.tab==ADMIN&&!v.admin)||v.level<TAB_LEVEL[m.tab]&&!(developer&&v.admin&&(m.tab==MAP||m.tab==ARCHIVE||m.tab==SKILLS)))m.tab=DAILY;
             if(!v.admin)m.showLocked=false;
