@@ -132,7 +132,7 @@ tasks.named('generateArchiveArt') {
             String id=ore?"seam_${n-60}":"part_${n}"
             def img=new java.awt.image.BufferedImage(16,16,2)
             def rng=new Random(15913L*n+17)
-            def tint=java.awt.Color.getHSBColor((float)((n*0.173)%1),0.52f,0.96f)
+            def tint=java.awt.Color.getHSBColor((float)((n*173%1000)/1000.0f),0.52f,0.96f)
             def g=img.createGraphics()
             if(ore){
                 for(int x=0;x<16;x++)for(int y=0;y<16;y++){
