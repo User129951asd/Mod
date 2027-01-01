@@ -108,6 +108,7 @@ public final class Progression {
         if(!region(w).initialized)initialize(w,w.getSpawnPos(),true);
         if(!state.legacy)for(ServerWorld world:server.getWorlds()){Region area=region(world);for(String k:area.open.keySet()){int[] q=coords(k);sites.expand(world,area,q[0],q[1]);}}
         state.day=Math.max(state.day,Math.floorDiv(w.getTimeOfDay(),24000L)); dirty=true;
+        FactoryCheck.verify(server,region(w));
         save();
     }
     public void save(){

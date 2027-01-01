@@ -4,7 +4,7 @@ plugins {
     id 'fabric-loom' version '1.7.4'
     id 'maven-publish'
 }
-version = '1.0.0-alpha.6'
+version = '1.0.0-alpha.7'
 group = 'dev.chunkprogression'
 base { archivesName = 'chunk-progression' }
 repositories { mavenCentral() }
@@ -33,6 +33,7 @@ processResources {
 // Isolated startup check in CI. A stop command is queued before the first server tick.
 if (System.getenv('CI') == 'true') {
     tasks.named('runServer') {
+        systemProperty "cp.factoryCheck", "true"
         standardInput = new ByteArrayInputStream('stop\n'.getBytes('UTF-8'))
         timeout = Duration.ofMinutes(3)
         doFirst {
@@ -43,6 +44,9 @@ if (System.getenv('CI') == 'true') {
         doLast {
             if(!file('run/logs/latest.log').exists() || !file('run/logs/latest.log').text.contains('Done (')) {
                 throw new GradleException('Minecraft server did not finish startup')
+            }
+            if(!file('run/logs/latest.log').text.contains('CP_FACTORY_PASS operations=103 worlds=4')){
+                throw new GradleException('Industrial simulation did not complete')
             }
         }
     }

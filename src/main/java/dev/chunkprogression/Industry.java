@@ -81,7 +81,7 @@ public final class Industry {
         }
         for(int i=0;i<3;i++)list.add(new Workshop.Process(Blocks.GRINDSTONE,ores.get(i).asItem(),1,new Item[]{Items.IRON_INGOT,Items.REDSTONE,Items.AMETHYST_SHARD}[i],new int[]{3,12,8}[i],6));
     }
-    static int branch(Block h){for(Line l:LINES)if(head(l)==h)return l.branch;return 0;}
+    static int branch(Block h){if(h==Blocks.PISTON)return 1;if(h==Blocks.SMITHING_TABLE)return 2;for(Line l:LINES)if(head(l)==h)return l.branch;return 0;}
     static boolean inside(ServerWorld w,Data.Region r,BlockPos p){return r.isOpen(p.getX()>>4,p.getZ()>>4)&&w.isChunkLoaded(p);}
     static void route(ServerWorld w,Data.Region r,BlockPos p,Workshop.Machine m,BarrelBlockEntity barrel){
         for(var dir:net.minecraft.util.math.Direction.Type.HORIZONTAL){

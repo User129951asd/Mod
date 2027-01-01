@@ -207,9 +207,15 @@ public final class ProgressionScreen extends Screen {
         var v=ProgressionClient.view;
         if(v==null)return;
         int x=L+10,w=CW-20;
-        String[] labels={"Сборка","Рецепты","Технологии","Сеть","Заказы","Лаб."};
-        for(int i=0;i<6;i++){int page=i;button(c,"book"+i,labels[i],x+i*61,20,59,20,mx,my,true,i==industryPage,()->industryPage=page);}
+        String[] labels={"Сборка","Рецепты","Наука","Сеть","Заказ","Лаб.","База"};
+        for(int i=0;i<7;i++){int page=i;button(c,"book"+i,labels[i],x+i*52,20,50,20,mx,my,true,i==industryPage,()->industryPage=page);}
         button(c,"exitBook","Назад",x,274,w,20,mx,my,true,false,()->guide=false);
+        if(industryPage==6){
+            text(c,"Автобур · Электрика",x,57,GREEN,w);
+            paragraph(c,"Поставьте поршень на бочку. В первую ячейку положите алмазную кирку. Бур идёт вниз по площади 3×3 с глубины трёх блоков, тратит 18 Э и единицу прочности. Закрытые чанки и блоки с инвентарём пропускаются.",x,77,w,TEXT);
+            text(c,"Ремонтная станция · Химия",x,164,GREEN,w);
+            paragraph(c,"Сверху кузнечный стол. Положите инструмент в первую ячейку, железные слитки в третью. На каждые 100 прочности расходуется 1 слиток и 30 Э. Уберите выходную цепь на время ремонта.",x,185,w,TEXT);return;
+        }
         if(industryPage==5){
             var a=v.profile;int n=sampleIndex;
             text(c,"Исследования "+a.samples.size()+"/4   ·   Посещено миров "+a.destinations.size()+"/4",x,51,GOLD,w);
