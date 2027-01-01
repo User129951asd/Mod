@@ -45,7 +45,12 @@ final class FactoryCheck {
         var edge=pos.west(8);
         var outside=edge.add(-1,-3,-1);var placed=outside.east();var rock=placed.east();
         w.getChunk(outside.getX()>>4,outside.getZ()>>4);
-        for(var b:java.util.List.of(rock,placed,outside))Sites.set(w,b,Blocks.STONE);
+        var neighbor=Data.key(outside.getX()>>4,outside.getZ()>>4);
+        if(w.setBlockState(outside,Blocks.STONE.getDefaultState(),2))throw new AssertionError("Closed area accepted placement");
+        region.open.put(neighbor,new Data.NaturalChunk());
+        try { Sites.set(w,outside,Blocks.STONE); } finally { region.open.remove(neighbor); }
+        for(var b:java.util.List.of(rock,placed))Sites.set(w,b,Blocks.STONE);
+        if(!w.getBlockState(outside).isOf(Blocks.STONE))throw new AssertionError("No control stone");
         Sites.set(w,edge.down(),Blocks.IRON_BLOCK);Sites.set(w,edge,Blocks.BARREL);Sites.set(w,edge.up(),Blocks.PISTON);
         var drillBox=(BarrelBlockEntity)w.getBlockEntity(edge);
         var tool=new ItemStack(Items.DIAMOND_PICKAXE);drillBox.setStack(0,tool);
@@ -54,7 +59,7 @@ final class FactoryCheck {
         var rig=new Workshop.Machine();rig.energy=100;
         String report=Workshop.run(w,edge,test,rig);
         if(!w.getBlockState(rock).isAir()||!w.getBlockState(placed).isOf(Blocks.STONE)||!w.getBlockState(outside).isOf(Blocks.STONE)
-            ||tool.getDamage()!=1||!drillBox.getStack(2).isOf(Items.COBBLESTONE)||rig.energy!=82)throw new AssertionError("Edge drill "+report);
+            ||tool.getDamage()!=1||!drillBox.getStack(2).isOf(Items.COBBLESTONE)||rig.energy!=82)throw new AssertionError("Edge drill "+report+" states "+w.getBlockState(rock)+w.getBlockState(placed)+w.getBlockState(outside)+" tool="+tool.getDamage()+" output="+drillBox.getStack(2)+" E="+rig.energy);
         tool.setDamage(tool.getMaxDamage()-1);
         Workshop.run(w,edge,test,rig);
         if(rig.energy!=82||rig.cursor!=3)throw new AssertionError("Tool conservation");
@@ -62,7 +67,7 @@ final class FactoryCheck {
         drillBox.setStack(3,new ItemStack(Items.IRON_INGOT));Workshop.run(w,edge,test,rig);
         if(tool.getDamage()!=tool.getMaxDamage()-101||rig.energy!=52||!drillBox.getStack(3).isEmpty())throw new AssertionError("Repair");
         drillBox.clear();
-        for(var b:java.util.List.of(edge.up(),edge,edge.down(),placed,outside))Sites.set(w,b,Blocks.AIR);
+        for(var b:java.util.List.of(edge.up(),edge,edge.down(),placed))Sites.set(w,b,Blocks.AIR);
         var blocked=new Data.Region();var unit=new Workshop.Machine();unit.energy=80;
         if(!Workshop.run(w,pos,blocked,unit).equals("Вне сети")||unit.energy!=80)throw new AssertionError("Boundary bypass");
         box.clear();Sites.set(w,pos.up(),Blocks.AIR);Sites.set(w,pos,Blocks.AIR);Sites.set(w,pos.down(),Blocks.AIR);
