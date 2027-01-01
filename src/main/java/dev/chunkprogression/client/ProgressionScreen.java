@@ -630,7 +630,8 @@ public final class ProgressionScreen extends Screen {
             button(c,"allSkills","Изучить все навыки",x,y+60,w,22,mx,my,true,false,()->action("admin_skills",0,1));
             button(c,"allArchive","Открыть архив и все места команды",x,y+88,w,22,mx,my,true,false,()->action("admin_archive",0,1));
             button(c,"fifty","Открыть 50 чанков вокруг",x,y+116,w,22,mx,my,true,false,()->action("admin_chunks",0,50));
-            button(c,"backAdmin","← Назад",x,y+155,w,22,mx,my,true,false,()->adminPage=false);return;
+            button(c,"team",v.teamMode?"Вернуть личные профили":"Полный мультиплеер · отдельный профиль (тест)",x,y+145,w,22,mx,my,true,v.teamMode,()->action("admin_team",0,v.teamMode?0:1));
+            button(c,"backAdmin","← Назад",x,y+175,w,22,mx,my,true,false,()->adminPage=false);return;
         }
         button(c,"reveal",m.showLocked?"Скрыть закрытые задания":"Показать все главные задания",x,y,w,24,mx,my,true,m.showLocked,()->{m.showLocked=!m.showLocked;if(m.showLocked){m.tab=MAIN;m.mainScroll=0;}});
         y+=30;numeric(c,"xp","Опыт (XP)","admin_xp",100,1000000,x,y,w,mx,my);

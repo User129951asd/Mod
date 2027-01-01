@@ -5,6 +5,9 @@ import java.util.*;
 /** Persistent server state; serialized without Minecraft runtime objects. */
 public final class Data {
     public int dailyCount=3;
+    public boolean teamMode;
+    public String account(String id){return teamMode?"team":id;}
+    public Player player(String id){return players.computeIfAbsent(account(id),k->new Player());}
     public int version = 9;
     public boolean legacy;
     public Campaign story=new Campaign();
@@ -51,7 +54,7 @@ public final class Data {
 
     public static final class Player {
         public Campaign.Profile profile=new Campaign.Profile();
-        public String prize="";public int prizeTier,prizeCount;public long releaseAt;public boolean prizeBlock;
+        public String winner="",prize="";public int prizeTier,prizeCount;public long releaseAt;public boolean prizeBlock;
         public int level=1, xp=0, rolls=1, main=0;
         public long coins=0, sneakCount=0;
         public int pinnedDailies=0;
@@ -87,10 +90,10 @@ public final class Data {
             entry.count++;entry.rarity=rarity;entry.blocks=blocks;
         }
         public void pinDaily(int index,boolean pin){
-            if(index<0||index>=3)return;
+            if(index<0||index>=8)return;
             if(pin)pinnedDailies|=1<<index;else pinnedDailies&=~(1<<index);
         }
-        public boolean dailyPinned(int index){return index>=0&&index<3&&(pinnedDailies&(1<<index))!=0;}
+        public boolean dailyPinned(int index){return index>=0&&index<8&&(pinnedDailies&(1<<index))!=0;}
         public void credit(long amount) { if(amount>0) coins=Math.min(1_000_000_000L,coins+amount); }
     }
 
@@ -125,6 +128,15 @@ public final class Data {
         public int difficulty=0;
         public int amount, progress, xp, coins;
         public long base=-1;
+        public Map<String,Long> starts=new HashMap<>();
+        public long teamDelta(Map<String,Long> values){
+            long result=0;
+            for(var e:values.entrySet()){
+                starts.putIfAbsent(e.getKey(),e.getValue());
+                result+=Math.max(0,e.getValue()-starts.get(e.getKey()));
+            }
+            return result;
+        }
         public boolean complete;
         public Quest() {}
         public Quest(String kind,String target,int amount,int xp,int coins) {

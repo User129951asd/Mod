@@ -5,6 +5,15 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class Update09Test {
+    @Test void teamProfileAndSharedContributions(){
+        Data world=new Data();world.player("one").coins=31;world.teamMode=true;
+        var a=world.player("one");var b=world.player("two");assertSame(a,b);a.credit(10);assertEquals(10,b.coins);
+        a.active=new Data.Quest("mine","minecraft:iron_ore",10,20,10);a.active.add(4);b.active.add(6);assertEquals(10,a.active.progress);
+        var q=new Data.Quest("craft","minecraft:stick",10,10,10);assertEquals(0,q.teamDelta(Map.of("a",100L,"b",8L)));
+        assertEquals(10,q.teamDelta(Map.of("a",104L,"b",14L)));
+        Data saved=Store.JSON.fromJson(Store.JSON.toJson(world),Data.class);assertSame(saved.player("one"),saved.player("two"));
+        saved.teamMode=false;assertEquals(31,saved.player("one").coins);assertEquals(0,saved.player("two").coins);
+    }
     @Test void roomsAreConnectedAndDeterministic(){
         Set<Integer> sizes=new HashSet<>();
         Set<String> signatures=new HashSet<>();

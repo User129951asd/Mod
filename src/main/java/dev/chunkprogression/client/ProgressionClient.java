@@ -52,6 +52,7 @@ public final class ProgressionClient implements ClientModInitializer {
     @Override public void onInitializeClient(){
         ClientStyle.load();
         net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client,screen,width,height)->{
+            if(screen instanceof net.minecraft.client.gui.screen.DownloadingTerrainScreen)net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterRender(screen).register((s,c,x,y,delta)->{if(ClientStyle.vanillaMenus())LoadingView.draw(c,s.width,s.height,-1);});
             if(screen instanceof net.minecraft.client.gui.screen.TitleScreen&&ClientStyle.vanillaMenus()){
                 for(var button:net.fabricmc.fabric.api.client.screen.v1.Screens.getButtons(screen)){
                     String label=button.getMessage().getString();
