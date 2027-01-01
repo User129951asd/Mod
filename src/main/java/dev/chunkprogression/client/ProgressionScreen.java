@@ -47,7 +47,7 @@ public final class ProgressionScreen extends Screen {
     private final Map<String,Long> press=new HashMap<>();
     private final Map<String,TextFieldWidget> adminFields=new LinkedHashMap<>();
     private TextFieldWidget focusedField;
-    private boolean guide; private boolean adminVisible,adminPage,boxDrag; private int dailyPage;
+    private boolean developer,guide; private final Set<TextFieldWidget> visibleFields=new HashSet<>(); private long lastRadar; private String lastArea=""; private boolean adminVisible,adminPage,boxDrag; private int dailyPage;
     private double scale=1,ox,oy;
     private int mapX,mapY,mapW,mapH,sliderX,sliderY,sliderW,sliderMax;
     private boolean mapEnabled,mapDrag,sliderDrag,scrollDrag;
@@ -60,16 +60,16 @@ public final class ProgressionScreen extends Screen {
     @Override public void close(){if(parent!=null){m.settings=false;client.setScreen(parent);}else super.close();}
     public ProgressionScreen(boolean admin){
         super(Text.literal("Chunk Progression"));
-        if(admin){m.tab=ADMIN;m.changelog=false;m.settings=false;}
+        developer=admin;if(admin){m.tab=ADMIN;m.changelog=false;m.settings=false;}
     }
     @Override public boolean shouldPause(){return false;}
     @Override public boolean keyPressed(int keyCode,int scanCode,int modifiers){
-        if(adminVisible&&focusedField!=null&&focusedField.keyPressed(keyCode,scanCode,modifiers))return true;
+        if(adminVisible&&visibleFields.contains(focusedField)&&focusedField!=null&&focusedField.keyPressed(keyCode,scanCode,modifiers))return true;
         if(ProgressionClient.isMenuKey(keyCode,scanCode)){close();return true;}
         return super.keyPressed(keyCode,scanCode,modifiers);
     }
     @Override public boolean charTyped(char chr,int modifiers){
-        if(adminVisible&&focusedField!=null&&focusedField.charTyped(chr,modifiers))return true;
+        if(adminVisible&&visibleFields.contains(focusedField)&&focusedField!=null&&focusedField.charTyped(chr,modifiers))return true;
         return super.charTyped(chr,modifiers);
     }
     private static boolean inside(double mx,double my,int x,int y,int w,int h){return mx>=x&&my>=y&&mx<x+w&&my<y+h;}
@@ -123,7 +123,7 @@ public final class ProgressionScreen extends Screen {
         c.enableScissor((int)Math.floor(ox+x*scale),(int)Math.floor(oy+y*scale),(int)Math.ceil(ox+(x+w)*scale),(int)Math.ceil(oy+(y+h)*scale));
     }
     @Override public void render(DrawContext c,int mouseX,int mouseY,float delta){
-        hits.clear();scrollArea=null;mapEnabled=false;sliderMax=0;adminVisible=false;
+        visibleFields.clear();hits.clear();scrollArea=null;mapEnabled=false;sliderMax=0;adminVisible=false;
         theme=ClientStyle.menu();PANEL=theme.panel();CARD=theme.card();ACCENT=theme.accent();MUTED=theme.muted();
         long now=System.nanoTime();
         hoverStep=ClientStyle.animations()?(float)(1-Math.exp(-Math.max(.001,Math.min(.10,(now-lastFrame)/1e9))*15)):1;lastFrame=now;
@@ -131,25 +131,24 @@ public final class ProgressionScreen extends Screen {
         double entrance=ClientStyle.animations()?1-.055*Math.pow(1-progress,3):1;
         scale=Math.min(width*.70/W,height*.70/H)*entrance;ox=(width-W*scale)/2-(parent==null?0:L*scale/2);oy=(height-H*scale)/2;
         int mx=(int)Math.floor((mouseX-ox)/scale),my=(int)Math.floor((mouseY-oy)/scale);
-        c.fill(0,0,width,height,0x24000000); // keep the world visible around the centered panel
+        if(parent!=null)VanillaUi.background(c,width,height,theme,false);else c.fill(0,0,width,height,0x24000000); // keep the world visible around the centered panel
         c.getMatrices().push();c.getMatrices().translate(ox,oy,0);c.getMatrices().scale((float)scale,(float)scale,1);
-        if(parent!=null)c.enableScissor(L-3,-2,W+2,H+2);
+        if(parent==null){
         c.fill(-2,-2,W+2,H+2,theme.edge());
         c.drawTexture(NEBULA,0,0,W,H,0f,0f,720,420,720,420);
         c.fillGradient(0,0,W,H,theme.top(),theme.bottom());
         sky(c,W,H,ACCENT,now);
         c.fill(8,8,L-6,H-8,theme.shade());c.fill(L-3,8,W-8,H-8,PANEL);
         Net.View v=ProgressionClient.view;
-        if(parent==null){
         if(v!=null){
-            if((m.tab==ADMIN&&!v.admin)||v.level<TAB_LEVEL[m.tab])m.tab=DAILY;
+            if((m.tab==ADMIN&&!v.admin)||v.level<TAB_LEVEL[m.tab]&&!(developer&&v.admin&&(m.tab==MAP||m.tab==ARCHIVE||m.tab==SKILLS)))m.tab=DAILY;
             if(!v.admin)m.showLocked=false;
             profile(c,v);
         }else text(c,parent!=null?"Chunk Progression":"Подключение...",16,24,MUTED,L-28);
         int y=81;
         int tabs=v!=null&&v.admin?10:9;
         for(int i=0;i<tabs;i++){
-            int tab=TAB_ORDER[i],yy=y+i*18;boolean allowed=v!=null&&v.level>=TAB_LEVEL[tab];
+            int tab=TAB_ORDER[i],yy=y+i*18;boolean allowed=v!=null&&(v.level>=TAB_LEVEL[tab]||developer&&v.admin&&(tab==MAP||tab==SKILLS||tab==ARCHIVE));
             boolean active=!m.settings&&!m.changelog&&m.tab==tab;
             boolean hot=inside(mx,my,14,yy,L-26,17);
             if(active||hot&&allowed){
@@ -161,12 +160,15 @@ public final class ProgressionScreen extends Screen {
             if(active||allowed)c.fill(14,yy+4,16,yy+16,active?ACCENT:theme.edge());
             text(c,TABS[tab],22,yy+6,!allowed?LOCKED:active||hot?TEXT:MUTED,allowed?L-39:L-72);
             if(!allowed)text(c,"ур."+TAB_LEVEL[tab],L-44,yy+6,LOCKED,33);
-            if(allowed&&parent==null)hits.add(new Hit("tab"+tab,14,yy,L-26,17,()->{guide=false;m.tab=tab;m.changelog=false;m.settings=false;tabAt=System.nanoTime();}));
+            if(allowed&&parent==null)hits.add(new Hit("tab"+tab,14,yy,L-26,17,()->{if(tab==ADMIN)developer=true;guide=false;m.tab=tab;m.changelog=false;m.settings=false;tabAt=System.nanoTime();}));
         }
         button(c,"settings","Настройки",14,H-50,L-26,17,mx,my,true,m.settings,()->{guide=false;m.settings=!m.settings;m.changelog=false;tabAt=System.nanoTime();});
         button(c,"changes","Ченджлог",14,H-29,L-26,17,mx,my,true,m.changelog,()->{guide=false;m.changelog=!m.changelog;m.settings=false;tabAt=System.nanoTime();});
-        }else c.disableScissor();
-        if(guide&&parent==null)workshopGuide(c,mx,my);else if(m.settings)settings(c,mx,my);
+        }else{
+            c.fill(L-3,8,W-8,H-8,theme.edge());
+            c.fillGradient(L-2,9,W-9,H-9,theme.top()|0xff000000,theme.bottom()|0xff000000);
+        }
+        if(guide&&parent==null)workshopGuide(c,mx,my);else if(parent!=null||m.settings)settings(c,mx,my);
         else if(v==null)text(c,"Ожидание данных сервера...",L+9,T+14,MUTED,CW-18);
         else if(m.changelog)changelog(c,mx,my);
         else switch(m.tab){
@@ -188,7 +190,7 @@ public final class ProgressionScreen extends Screen {
             if(t<1)c.fill(L-3,8,W-8,H-8,((int)(45*(1-t))<<24)|(theme.shade()&0xffffff));
         }
         c.getMatrices().pop();
-        ProgressionClient.drawHud(c);
+        if(parent==null)ProgressionClient.drawHud(c);
     }
     public static void sky(DrawContext c,int w,int h,int color,long now){
         if(!ClientStyle.animations()||w<=0||h<=0)return;
@@ -228,7 +230,7 @@ public final class ProgressionScreen extends Screen {
         text(c,"◇ "+v.coins+" монет",22,61,GOLD,L-42);
     }
     private void heading(DrawContext c,String heading,String sub){
-        title(c,heading,L+9,T+7);text(c,sub,L+9,T+25,MUTED,CW-18);
+        if(parent!=null||guide||m.changelog||m.settings)title(c,heading,L+9,T+7);text(c,sub,L+9,T+25,MUTED,CW-18);
     }
     private void pin(DrawContext c,String key,boolean pinned,int x,int y,int mx,int my,Runnable action){
         button(c,key,pinned?"Открепить":"Закрепить",x,y,71,18,mx,my,true,pinned,action);
@@ -263,7 +265,7 @@ public final class ProgressionScreen extends Screen {
         }
     }
     private void shop(DrawContext c,Net.View v,int mx,int my){
-        heading(c,"Магазин","Еда и ферма  ·  Баланс: "+v.coins+" монет");
+        
         int w=(CW-28)/2,x=L+9;
         for(int i=0;i<v.shop.size();i++){
             var offer=v.shop.get(i);int index=i,xx=x+(i%2)*(w+10),y=53+(i/2)*36;
@@ -506,6 +508,15 @@ public final class ProgressionScreen extends Screen {
         int cell=m.cell,midX=mapX+mapW/2,midZ=mapY+mapH/2;
         int minX=(int)Math.floor(m.mapCenterX-mapW/(2.0*cell))-1,maxX=(int)Math.ceil(m.mapCenterX+mapW/(2.0*cell))+1;
         int minZ=(int)Math.floor(m.mapCenterZ-mapH/(2.0*cell))-1,maxZ=(int)Math.ceil(m.mapCenterZ+mapH/(2.0*cell))+1;
+        if(v.admin&&developer){
+            text(c,"ПКМ: открыть и телепортироваться",mapX,T+9,GOLD,235);
+            String area=v.dimension+minX+","+minZ+","+cell;
+            if(v.radar&&!area.equals(lastArea)&&System.currentTimeMillis()-lastRadar>650){
+                var radar=new Net.Request("admin_view");radar.dimension=v.dimension;radar.x=(int)Math.floor(m.mapCenterX);radar.z=(int)Math.floor(m.mapCenterZ);
+                radar.amount=(maxX-minX)/2+2;radar.index=(maxZ-minZ)/2+2;
+                ProgressionClient.request(radar);lastArea=area;lastRadar=System.currentTimeMillis();
+            }else if(!v.radar)lastArea="";
+        }
         scissor(c,mapX,mapY,mapW,mapH);
         for(int az=minZ;az<=maxZ;az++)for(int ax=minX;ax<=maxX;ax++){
             int px=(int)Math.floor(midX+(ax-m.mapCenterX)*cell),py=(int)Math.floor(midZ+(az-m.mapCenterZ)*cell);
@@ -520,7 +531,7 @@ public final class ProgressionScreen extends Screen {
             if(v.markers.containsKey(k)){
                 int mark=v.markers.get(k);int hue=mark>=10?0xfff2f0e8:new int[]{0xffd0ccda,0xff6abaff,0xffcc84ff,0xffffc55c,0xffff6279}[Math.min(4,Math.max(0,mark))];
                 var footprint=v.footprints.get(k);
-                if(footprint==null){if(mark>=10)disc(c,px+cell/2,py+cell/2,6,0xff53606e);centered(c,mark==20?"Д":mark==21?"Э":"?",px+cell/2,py+cell/2-4,hue,cell);
+                if(footprint==null&&cell<11){disc(c,px+cell/2,py+cell/2,2,mark==20?GREEN:mark==21?GOLD:hue);}else if(footprint==null){if(mark>=10)disc(c,px+cell/2,py+cell/2,6,0xff53606e);centered(c,mark==20?"Д":mark==21?"Э":"?",px+cell/2,py+cell/2-4,hue,cell);
                     if(v.underground.contains(k))downMarker(c,px+cell/2,py+cell/2+5,0xff9ee9f5);}
                 else {
                     if(!footprint.contains(Data.key(ax-1,az)))c.fill(px,py,px+1,py+cell,hue);
@@ -530,7 +541,7 @@ public final class ProgressionScreen extends Screen {
                 }
             }
             if(v.sites.containsKey(k))centered(c,"◆",px+cell/2,py+cell/2-4,GOLD,cell);
-            if(ax==v.playerX&&az==v.playerZ)c.fill(px+cell/2-3,py+cell/2-3,px+cell/2+3,py+cell/2+3,TEXT);
+            
             if(funds.containsKey(k)){Net.FundView f=funds.get(k);bar(c,px+2,py+cell-4,cell-5,2,f.paid(),f.cost(),GOLD);}
         }
         for(var e:v.footprints.entrySet())if(e.getKey().equals(e.getValue().getFirst())){
@@ -540,6 +551,13 @@ public final class ProgressionScreen extends Screen {
             int hue=new int[]{0xffd0ccda,0xff6abaff,0xffcc84ff,0xffffc55c,0xffff6279}[Math.max(0,Math.min(4,v.markers.getOrDefault(e.getKey(),0)))];
             disc(c,xx,yy,7,0xff1d1631);centered(c,"?",xx,yy-4,hue,14);
             if(v.underground.contains(e.getKey()))downMarker(c,xx,yy+5,0xff9ee9f5);
+        }
+        if(client.player!=null){
+            int ux=(int)(midX+(client.player.getX()/16-m.mapCenterX)*cell),uz=(int)(midZ+(client.player.getZ()/16-m.mapCenterZ)*cell);
+            double yaw=Math.toRadians(client.player.getYaw());
+            disc(c,ux,uz,6,0xff151124);disc(c,ux,uz,4,0xff46edff);
+            disc(c,ux-(int)(Math.sin(yaw)*6),uz+(int)(Math.cos(yaw)*6),2,0xffffffff);
+            if(inside(mx,my,ux-7,uz-7,14,14))text(c,"Вы",ux+8,uz-5,TEXT,32);
         }
         if(boxDrag)c.fill((int)Math.min(mx,downX),(int)Math.min(my,downY),(int)Math.max(mx,downX)+1,(int)Math.max(my,downY)+1,0x7856adff);
         c.disableScissor();
@@ -616,7 +634,7 @@ public final class ProgressionScreen extends Screen {
             TextFieldWidget f=new TextFieldWidget(textRenderer,fx,y,fw,23,Text.literal(label));
             f.setMaxLength(7);f.setTextPredicate(value->value.matches("[0-9]{0,7}"));f.setText(Integer.toString(initial));return f;
         });
-        field.setX(fx);field.setY(y);field.setWidth(fw);field.render(c,mx,my,0);VanillaUi.border(c,fx,y,fw,23,theme,field.isFocused());
+        visibleFields.add(field);field.setX(fx);field.setY(y);field.setWidth(fw);field.render(c,mx,my,0);VanillaUi.border(c,fx,y,fw,23,theme,field.isFocused());
         int value;try{value=Integer.parseInt(field.getText());}catch(NumberFormatException ex){value=0;}
         final int n=value;
         button(c,key+"submit",action.equals("admin_main_at")?"Выполнить":action.equals("admin_chunks")?"Открыть":"Выдать",x+w-98,y,98,23,mx,my,n>0&&n<=max,false,()->action(action,action.equals("admin_main_at")?n:0,n));
@@ -631,7 +649,8 @@ public final class ProgressionScreen extends Screen {
             button(c,"allArchive","Открыть архив и все места команды",x,y+88,w,22,mx,my,true,false,()->action("admin_archive",0,1));
             button(c,"fifty","Открыть 50 чанков вокруг",x,y+116,w,22,mx,my,true,false,()->action("admin_chunks",0,50));
             button(c,"team",v.teamMode?"Вернуть личные профили":"Полный мультиплеер · отдельный профиль (тест)",x,y+145,w,22,mx,my,true,v.teamMode,()->action("admin_team",0,v.teamMode?0:1));
-            button(c,"backAdmin","← Назад",x,y+175,w,22,mx,my,true,false,()->adminPage=false);return;
+            button(c,"mapDev",v.radar?"Все метки: вкл.":"Все метки: выкл.",x,y+175,w/2,22,mx,my,true,v.radar,()->{developer=true;action("admin_radar",0,v.radar?0:1);});
+            button(c,"backAdmin","← Назад",x+w/2+4,y+175,w/2-4,22,mx,my,true,false,()->adminPage=false);return;
         }
         button(c,"reveal",m.showLocked?"Скрыть закрытые задания":"Показать все главные задания",x,y,w,24,mx,my,true,m.showLocked,()->{m.showLocked=!m.showLocked;if(m.showLocked){m.tab=MAIN;m.mainScroll=0;}});
         y+=30;numeric(c,"xp","Опыт (XP)","admin_xp",100,1000000,x,y,w,mx,my);
@@ -673,7 +692,7 @@ public final class ProgressionScreen extends Screen {
         double x=lx(mouseX),y=ly(mouseY);
         if(button==0){
             if(adminVisible){
-                for(TextFieldWidget field:adminFields.values())if(inside(x,y,field.getX(),field.getY(),field.getWidth(),field.getHeight())){
+                for(TextFieldWidget field:visibleFields)if(inside(x,y,field.getX(),field.getY(),field.getWidth(),field.getHeight())){
                     if(focusedField!=null)focusedField.setFocused(false);
                     focusedField=field;field.setFocused(true);field.mouseClicked(x,y,button);return true;
                 }
@@ -707,6 +726,10 @@ public final class ProgressionScreen extends Screen {
             int x1=(int)Math.floor(m.mapCenterX+(downX-mapX-mapW/2.0)/m.cell),z1=(int)Math.floor(m.mapCenterZ+(downY-mapY-mapH/2.0)/m.cell);
             int x2=(int)Math.floor(m.mapCenterX+(Math.max(mapX,Math.min(mapX+mapW-1,lx(mouseX)))-mapX-mapW/2.0)/m.cell);
             int z2=(int)Math.floor(m.mapCenterZ+(Math.max(mapY,Math.min(mapY+mapH-1,ly(mouseY)))-mapY-mapH/2.0)/m.cell);
+            if(developer&&v.admin&&Math.hypot(lx(mouseX)-downX,ly(mouseY)-downY)<3){
+                var request=new Net.Request("admin_tp");request.x=x1;request.z=z1;request.dimension=v.dimension;
+                ProgressionClient.request(request);return true;
+            }
             Set<String> opened=new HashSet<>(v.open.getOrDefault(v.dimension,List.of()));m.selection.clear();
             for(int z=Math.min(z1,z2);z<=Math.max(z1,z2);z++)for(int x=Math.min(x1,x2);x<=Math.max(x1,x2);x++){
                 String k=Data.key(x,z);if(opened.contains(k)||m.selection.contains(k))continue;
@@ -746,7 +769,7 @@ public final class ProgressionScreen extends Screen {
         else if(m.tab==MAP&&m.surveyOpen)m.surveyScroll=Math.max(0,m.surveyScroll+delta);
         else if(m.tab==MAP&&mapEnabled&&inside(x,y,mapX,mapY,mapW,mapH)){
             double beforeX=m.mapCenterX+(x-mapX-mapW/2.0)/m.cell,beforeZ=m.mapCenterZ+(y-mapY-mapH/2.0)/m.cell;
-            m.cell=Math.max(13,Math.min(42,m.cell-delta*2));
+            m.cell=Math.max(5,Math.min(42,m.cell-delta*2));
             m.mapCenterX=beforeX-(x-mapX-mapW/2.0)/m.cell;m.mapCenterZ=beforeZ-(y-mapY-mapH/2.0)/m.cell;
         }else return super.mouseScrolled(mouseX,mouseY,horizontal,vertical);
         return true;

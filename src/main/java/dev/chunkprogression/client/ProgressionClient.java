@@ -52,11 +52,11 @@ public final class ProgressionClient implements ClientModInitializer {
     @Override public void onInitializeClient(){
         ClientStyle.load();
         net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client,screen,width,height)->{
-            if(screen instanceof net.minecraft.client.gui.screen.DownloadingTerrainScreen)net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterRender(screen).register((s,c,x,y,delta)->{if(ClientStyle.vanillaMenus())LoadingView.draw(c,s.width,s.height,-1);});
             if(screen instanceof net.minecraft.client.gui.screen.TitleScreen&&ClientStyle.vanillaMenus()){
                 for(var button:net.fabricmc.fabric.api.client.screen.v1.Screens.getButtons(screen)){
                     String label=button.getMessage().getString();
                     if(button.getWidth()<=20||label.contains("Realms")||label.contains("Mojang")||button.getY()>=height-14)button.visible=false;
+                    else if(button.getWidth()==98&&button.getY()>=height/4+100)button.setY(height/4+96);
                 }
             }
             if(screen instanceof net.minecraft.client.gui.screen.option.OptionsScreen){
@@ -130,7 +130,7 @@ public final class ProgressionClient implements ClientModInitializer {
     public static void request(Net.Request request){
         if(ClientPlayNetworking.canSend(Net.Action.ID))ClientPlayNetworking.send(new Net.Action(GSON.toJson(request)));
     }
-    public static void click(){MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_AMETHYST_BLOCK_HIT,1.55F,0.13F));}
+    public static void click(){MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_WOODEN_BUTTON_CLICK_ON,1.45F,0.16F));}
     private static void chime(float pitch,float volume){
         MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP,pitch,volume));
     }
@@ -228,6 +228,7 @@ public final class ProgressionClient implements ClientModInitializer {
     }
     public static String baseLabel(Data.Quest q){
         if(q==null)return "";
+        if(q.kind.equals("craft")&&q.target.equals("minecraft:stick"))return "Скрафтить палки ×"+q.amount;
         return switch(q.kind){
             case "chunks" -> "Посетить разные чанки: "+q.amount;
             case "biomes" -> "Посетить разные биомы: "+q.amount;
@@ -322,11 +323,6 @@ public final class ProgressionClient implements ClientModInitializer {
             ctx.getMatrices().push();ctx.getMatrices().translate(center,y+26,0);ctx.getMatrices().scale(1.35f,1.35f,1);
             ctx.drawCenteredTextWithShadow(c.textRenderer,level.text(),0,0,color);ctx.getMatrices().pop();
             for(int i=0;ClientStyle.animations()&&i<14+level.rarity()*8;i++){double a=i*2.39996;double radius=22+(time%900)/18.0;int px=center+(int)(Math.cos(a)*radius*1.8),py=y+24+(int)(Math.sin(a)*radius*.4);ctx.fill(px,py,px+2,py+2,color);}
-        }
-        if(roll!=null&&!(c.currentScreen instanceof ProgressionScreen)&&now-rollAt>=ROLL_DURATION&&now-rollAt<ROLL_DURATION+3000) {
-            int x=width/2-90,y=height/2+25;ctx.fill(x,y,x+180,y+42,0xea171126);
-            ctx.drawItem(stack(roll.item()),x+8,y+13);ctx.drawTextWithShadow(c.textRenderer,rarityName(roll.rarity()),x+32,y+6,rarityColor(roll.rarity()));
-            ctx.drawTextWithShadow(c.textRenderer,c.textRenderer.trimToWidth(itemName(roll.item()),140),x+32,y+23,0xfff4edff);
         }
     }
 }

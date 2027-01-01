@@ -272,7 +272,7 @@ public final class Progression {
         }
         advancements(p,d);
     }
-    public void leave(ServerPlayerEntity p){catches.remove(p.getUuid());last.remove(p.getUuid());impactTimes.remove(p.getUuid());requestTicks.remove(p.getUuid());surveyResults.remove(p.getUuid());surveyTicks.remove(p.getUuid());surveyReadTicks.remove(p.getUuid());resourceHints.remove(p.getUuid());expeditionEffects.remove(p.getUuid());save();}
+    public void leave(ServerPlayerEntity p){radar.remove(p.getUuid());radarQueue.remove(p.getUuid());catches.remove(p.getUuid());last.remove(p.getUuid());impactTimes.remove(p.getUuid());requestTicks.remove(p.getUuid());surveyResults.remove(p.getUuid());surveyTicks.remove(p.getUuid());surveyReadTicks.remove(p.getUuid());resourceHints.remove(p.getUuid());expeditionEffects.remove(p.getUuid());save();}
     private void boundary(ServerPlayerEntity p){
         ServerWorld w=p.getServerWorld();Region r=region(w);
         if(!r.initialized)initialize(w,p.getBlockPos(),w==server.getOverworld());
@@ -586,7 +586,7 @@ public final class Progression {
     public void tick(){
         tick++;if(tick%3==0)for(ServerWorld world:server.getWorlds())processBatch(world);
         if(tick%40==0)for(ServerWorld world:server.getWorlds()){Region region=region(world);for(var e:region.workshops.entrySet()){var machine=e.getValue();machine.status=Workshop.run(world,BlockPos.fromLong(e.getKey()),region,machine);dirty=true;}}
-        if(!sites.queue.isEmpty()){sites.survey();dirty=true;}
+        radarTick();if(!sites.queue.isEmpty()){sites.survey();dirty=true;}
         long day=Math.floorDiv(server.getOverworld().getTimeOfDay(),24000L);
         if(day>state.day){state.day=day;dirty=true;}
         for(ServerPlayerEntity p:server.getPlayerManager().getPlayerList()){
@@ -607,6 +607,8 @@ public final class Progression {
         var a=d.profile;var story=state.story;v.profile=a;v.legacy=state.legacy;v.pending=r.pending.size();v.step=story.step;v.ending=story.ending;v.progress=story.progress;v.route=story.route;v.online=online().size();v.votes=story.tally(online());v.voted=story.votes.containsKey(p.getUuidAsString());
         v.archive=d.archive;v.discovered=story.discovered;v.increment=config.chunkCostIncrement;v.cap=config.maxChunkCost;
         v.markers=Sites.visible(r,8+(a.has(1)?1:0)+(a.has(5)?1:0)+(a.has(8)?2:0));
+        v.radar=p.hasPermissionLevel(2)&&radar.contains(p.getUuid());
+        if(v.radar){v.markers.putAll(r.markers);r.vanillaSites.forEach((k,name)->v.markers.putIfAbsent(k,name.contains("village")?20:name.contains("stronghold")?21:10));}
         for(String k:List.copyOf(v.markers.keySet())){
             int[] xy=coords(k);List<String> g=Sites.group(p.getServerWorld(),r,xy[0],xy[1]);
             if(g.size()>1)for(String part:g){v.footprints.put(part,g);v.markers.put(part,v.markers.get(k));}
@@ -812,28 +814,104 @@ public final class Progression {
         // Operator test: skip earlier tasks without awarding their rewards.
         d.active.progress=d.active.amount;check(p,d);dirty=true;send(p);save();
     }
-    public void adminChunks(ServerPlayerEntity p,int count){
-        if(!p.hasPermissionLevel(2))return;ServerWorld w=p.getServerWorld();Region r=region(w);if(!r.pending.isEmpty())return;count=MathHelper.clamp(count,1,50);
-        int goal=r.open.size()+count;
-        while(r.open.size()<goal){
-            Set<String> candidates=new LinkedHashSet<>();
-            for(String k:r.open.keySet()){int[] v=coords(k);for(int[] a:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})if(r.adjacent(v[0]+a[0],v[1]+a[1]))candidates.add(key(v[0]+a[0],v[1]+a[1]));}
-            String chosen=candidates.stream().min(Comparator.comparingLong(k->{int[] v=coords(k);return Math.abs((long)v[0]-(p.getBlockX()>>4))+Math.abs((long)v[1]-(p.getBlockZ()>>4));})).orElse(null);
-            if(chosen==null)break;int[] c=coords(chosen);scanGroup(w,r,Sites.group(w,r,c[0],c[1]));
-            Funding f=r.funds.remove(chosen);if(f!=null)for(var e:f.contributions.entrySet()){Player owner=state.players.get(e.getKey());if(owner!=null)owner.credit(e.getValue());}
+    private final Set<UUID> radar=new HashSet<>();
+    private final Map<UUID,Deque<Sites.Probe>> radarQueue=new LinkedHashMap<>();
+    private void surveyView(ServerPlayerEntity p,Net.Request req){
+        ServerWorld w=p.getServerWorld();Region r=region(w);
+        if(!radar.contains(p.getUuid())||!id(w).equals(req.dimension)||Math.abs((long)req.x)>1874999||Math.abs((long)req.z)>1874999)return;
+        int width=MathHelper.clamp(req.amount,1,42),height=MathHelper.clamp(req.index,1,30);
+        Deque<Sites.Probe> next=new ArrayDeque<>();
+        for(int radius=0;radius<=Math.max(width,height);radius++)
+            for(int dx=-Math.min(radius,width);dx<=Math.min(radius,width);dx++)
+            for(int dz=-Math.min(radius,height);dz<=Math.min(radius,height);dz++){
+                if(Math.max(Math.abs(dx),Math.abs(dz))!=radius)continue;
+                int x=req.x+dx,z=req.z+dz;
+                if(Math.abs(x)>1874999||Math.abs(z)>1874999||r.surveyed.contains(key(x,z))||r.isOpen(x,z))continue;
+                next.add(new Sites.Probe(w,r,x,z));
+            }
+        radarQueue.put(p.getUuid(),next);
+    }
+    private void radarTick(){
+        for(var it=radarQueue.entrySet().iterator();it.hasNext();){
+            var entry=it.next();var q=entry.getValue();
+            var player=server.getPlayerManager().getPlayer(entry.getKey());
+            if(q.isEmpty()||player==null||!player.hasPermissionLevel(2)||player.getServerWorld()!=q.peek().w()){it.remove();continue;}
+            if(sites.queue.size()>64)return;
+            for(int n=0;n<2&&!q.isEmpty();n++){
+                var probe=q.removeFirst();String k=key(probe.x(),probe.z());
+                if(probe.r().surveyed.contains(k)||!sites.waiting.add(probe))continue;
+                int type=Sites.plan(probe.w(),probe.r(),probe.x(),probe.z());
+                if(type>=0)probe.r().markers.put(k,Sites.tiers[type]);
+                sites.queue.addLast(probe);
+            }
+            return;
         }
-        save();announce("Администратор открыл территорию");
+    }
+    private void adminTeleport(ServerPlayerEntity p,Net.Request req){
+        ServerWorld w=p.getServerWorld();Region r=region(w);
+        if(!id(w).equals(req.dimension)||Math.abs((long)req.x)>1874999||Math.abs((long)req.z)>1874999)return;
+        if(!r.pending.isEmpty()){notice(p,"error","Идёт открытие территории","",0);return;}
+        int x=req.x*16+8,z=req.z*16+8;
+        if(!w.getWorldBorder().contains(new BlockPos(x,64,z)))return;
+        if(!r.isOpen(req.x,req.z)){
+            var group=Sites.group(w,r,req.x,req.z);
+            if(!Collections.disjoint(r.funds.keySet(),group)){notice(p,"error","Чанк уже оплачивается","",0);return;}
+            scanGroup(w,r,group);save();
+        }
+        BlockPos at=null;
+        for(int radius=0;radius<=6&&at==null;radius++)for(int dx=-radius;dx<=radius&&at==null;dx++)for(int dz=-radius;dz<=radius&&at==null;dz++){
+            if(Math.max(Math.abs(dx),Math.abs(dz))!=radius)continue;
+            at=safeAt(w,x+dx,z+dz);
+            if(w.getDimension().hasCeiling()){
+                at=null;
+                for(int y=118;y>5;y--){
+                    BlockPos pos=new BlockPos(x+dx,y,z+dz);
+                    if(w.getBlockState(pos).isAir()&&w.getBlockState(pos.up()).isAir()&&w.getBlockState(pos.down()).isSolidBlock(w,pos.down())&&!w.getBlockState(pos.down()).isOf(Blocks.MAGMA_BLOCK)){at=pos;break;}
+                }
+            }
+        }
+        if(at==null){notice(p,"error","Чанк открыт, но безопасного места нет","",0);return;}
+        send(p);p.stopRiding();p.fallDistance=0;p.setVelocity(0,0,0);p.teleport(w,at.getX()+.5,at.getY(),at.getZ()+.5,p.getYaw(),0);
+        notice(p,"chunk","Телепорт: "+req.x+", "+req.z,"",0);
+    }
+    public void adminChunks(ServerPlayerEntity p,int count){
+        if(!p.hasPermissionLevel(2))return;
+        var w=p.getServerWorld();var r=region(w);
+        if(!r.pending.isEmpty()){notice(p,"error","Идёт открытие территории","",0);return;}
+        Set<String> land=new HashSet<>(r.open.keySet());
+        int x=p.getBlockX()>>4,z=p.getBlockZ()>>4;
+        int goal=MathHelper.clamp(count,1,50);
+        List<String> order=new ArrayList<>();
+        while(order.size()<goal){
+            var candidates=Territory.around(land,Map.of(),r.funds.keySet(),x,z,1);
+            if(candidates.isEmpty())break;
+            int[] a=coords(candidates.getFirst());var group=Sites.group(w,r,a[0],a[1]);
+            if(!Collections.disjoint(land,group)||!Collections.disjoint(r.funds.keySet(),group))break;
+            order.add(candidates.getFirst());for(String part:group)if(!part.equals(candidates.getFirst()))order.add(part);
+            land.addAll(group);
+        }
+        if(order.isEmpty()){notice(p,"error","Нет свободных соседних чанков","",0);return;}
+        r.pending.addAll(order);r.reservedTokens=0;r.reservedPrice=0;r.buyer="";dirty=true;save();
+        announce("Открываем территорию: "+order.size());
     }
     public void handle(ServerPlayerEntity p,String json){
         if(json.length()>4096)return;
         if(json.equals("finish_roll")){deliver(p,data(p),true);return;}
         if(json.equals("skip_roll")){Player d=data(p);if(!d.prize.isEmpty()&&d.winner.equals(p.getUuidAsString())){d.releaseAt=0;deliver(p,d,true);}return;}
         long previous=requestTicks.getOrDefault(p.getUuid(),-100L);
-        if(tick-previous<3)return;requestTicks.put(p.getUuid(),tick);
+        
         try{
             Net.Request req=Store.JSON.fromJson(json,Net.Request.class);if(req==null||req.type==null)return;
             if(!Unlocks.allowed(data(p).level,req.type)){notice(p,"error","Откроется на уровне "+Unlocks.required(req.type),"",0);return;}
+            if(req.type.startsWith("admin_")&&!p.hasPermissionLevel(2))return;
+            if(!req.type.equals("admin_view")){
+                if(tick-previous<(req.type.startsWith("admin_")?1:3))return;
+                requestTicks.put(p.getUuid(),tick);
+            }
             switch(req.type){
+                case "admin_tp" -> adminTeleport(p,req);
+                case "admin_view" -> {surveyView(p,req);return;}
+                case "admin_radar" -> {if(req.amount==1)radar.add(p.getUuid());else{radar.remove(p.getUuid());radarQueue.remove(p.getUuid());}}
                 case "sync" -> {}
                 case "batch" -> purchase(p,req);
                 case "survey" -> survey(p,req);
@@ -881,7 +959,7 @@ public final class Progression {
                         for(int n=0;n<Campaign.SITE.length;n++)state.story.discovered.add(n);
                         for(int n=0;n<50;n++){d.archive.add(n);if(n<20)a.artifacts.add(n);if(n<15)a.phenomena.add(n);if(n<10)a.tech.add(n);if(n<8)a.expeditionRelics.add(n);}
                     }
-                    dirty=true;save();send(p);
+                    dirty=true;save();notice(p,"quest",switch(req.type){case "admin_archive"->"Архив полностью открыт";case "admin_skills"->"Изучено 60 навыков";case "admin_points"->"Очки навыков начислены";default->"Задания обновлены";},"",0);
                 }
                 case "admin_main_at" -> adminMainAt(p,req.index);
                 case "admin_chunks" -> adminChunks(p,req.amount);
