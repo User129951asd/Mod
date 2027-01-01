@@ -140,6 +140,8 @@ public final class Progression {
     private void scan(ServerWorld w,Region r,int cx,int cz){
         if(r.isOpen(cx,cz))return;
         WorldChunk c=w.getChunk(cx,cz);
+        int frontier=Frontiers.index(id(w));
+        if(frontier>=0){opening++;try{Frontiers.decorate(w,cx,cz,frontier);}finally{opening--;}}
         if(!state.legacy){opening++;try{Industry.deposit(w,cx,cz);}finally{opening--;}}
         if(r.initialized&&!state.legacy){opening++;try{Sites.build(w,r,cx,cz);}finally{opening--;}}
         r.markers.remove(key(cx,cz));if(!state.legacy)sites.expand(w,r,cx,cz);
@@ -174,6 +176,7 @@ public final class Progression {
             throw failure;
         }
     }
+    boolean surgeProtection(ServerPlayerEntity p){return data(p).profile.has(7);}
     boolean engineer(ServerPlayerEntity p){return data(p).profile.has(4);}
     public boolean workshop(ServerPlayerEntity p,ServerWorld w,BlockPos pos){
         Region r=region(w);if(p.isSpectator()||!r.isOpen(pos.getX()>>4,pos.getZ()>>4)||!w.getBlockState(pos).isOf(Blocks.BARREL)||!p.getMainHandStack().isOf(Items.REDSTONE_TORCH))return false;
@@ -611,6 +614,8 @@ public final class Progression {
         var a=d.profile;var story=state.story;v.profile=a;v.legacy=state.legacy;v.pending=r.pending.size();v.step=story.step;v.ending=story.ending;v.progress=story.progress;v.route=story.route;v.online=online().size();v.votes=story.tally(online());v.voted=story.votes.containsKey(p.getUuidAsString());
         v.production=r.production;v.machines=r.workshops.size();v.technology=r.technology;v.products=r.products;
         for(var factory:r.workshops.values()){v.energy+=factory.energy;if(factory.fault)v.faults++;}
+        v.labReady=region(server.getOverworld()).technology.contains(4);
+        v.labRemaining=Math.max(0,a.sampleReady-server.getOverworld().getTime());
         v.contract=WorldEvents.contract(state.day);v.fulfilled=d.lastContract==state.day;
         v.event=WorldEvents.label(server.getOverworld().getTimeOfDay(),server.getOverworld().getSeed());
         v.archive=d.archive;v.discovered=story.discovered;v.increment=config.chunkCostIncrement;v.cap=config.maxChunkCost;
@@ -649,7 +654,7 @@ public final class Progression {
             Map<String,String> names=new HashMap<>();
             for(String k:v.markers.keySet()){
                 int[] xy=coords(k);int type=Sites.plan(p.getServerWorld(),r,xy[0],xy[1]);
-                if(type>=0)names.put(k,Campaign.SITE[type]);
+                if(type>=0){var located=ModularSites.known(r,xy[0],xy[1]);names.put(k,Campaign.SITE[type]+(located!=null&&located.underground?" Y="+located.y:""));}
                 else if(r.vanillaSites.containsKey(k))names.put(k,r.vanillaSites.get(k));
             }
             v.markerNames=names;
@@ -921,6 +926,8 @@ public final class Progression {
                 case "admin_view" -> {surveyView(p,req);return;}
                 case "admin_radar" -> {if(req.amount==1)radar.add(p.getUuid());else{radar.remove(p.getUuid());radarQueue.remove(p.getUuid());}}
                 case "sync" -> {}
+                case "lab" -> lab(p,req.index);
+                case "frontier" -> frontier(p,req.index);
                 case "industry" -> {
                     int n=req.index;Region r=region(p.getServerWorld());
                     if(p.isSpectator()||n<1||n>=Industry.PRICE.length||r.technology.contains(n)||!r.technology.contains(Industry.PARENT[n]))return;
@@ -1164,6 +1171,12 @@ public final class Progression {
     }
     private void second(ServerPlayerEntity p,Player d){
         if(region(p.getServerWorld()).isOpen(p.getBlockX()>>4,p.getBlockZ()>>4))switch(Territory.trait(p.getServerWorld().getSeed(),p.getBlockX()>>4,p.getBlockZ()>>4)){case 1->{effect(p,JUMP_BOOST,42,1);effect(p,SLOW_FALLING,42,0);}case 2->effect(p,HASTE,42,d.profile.has(3)?1:0);case 3->effect(p,SPEED,42,0);case 4->effect(p,WATER_BREATHING,42,0);}
+        switch(Frontiers.index(id(p.getServerWorld()))){
+            case 0 -> effect(p,NIGHT_VISION,260,0);
+            case 1 -> {effect(p,JUMP_BOOST,55,1);effect(p,SLOW_FALLING,55,0);}
+            case 2 -> {if(p.getServerWorld().isNight())effect(p,HASTE,50,1);}
+            case 3 -> {if(p.isSneaking())effect(p,REGENERATION,65,0);}
+        }
         scanPersonalItems(p,d);
         if(p.getServerWorld()==server.getOverworld())switch(WorldEvents.event(server.getOverworld().getTimeOfDay(),server.getOverworld().getSeed())){
             case 1 -> effect(p,HASTE,45,1);
@@ -1180,10 +1193,10 @@ public final class Progression {
             r.visited.addAll(Sites.group(w,r,p.getBlockX()>>4,p.getBlockZ()>>4));
             boolean newType=c.discovered.add(site);dirty=true;
             
-            if(newType&&a.has(9))a.tokens++;
-            d.credit(25+(a.has(2)?40:0)+(a.has(7)?60:0));
-            if(a.has(6))d.awardXp(100,config);
-            if(a.has(7))give(p,Items.TORCH,16);
+            
+            d.credit(25);
+            
+            
             
             notice(p,"main","Обнаружено: "+Campaign.SITE[site],"",1);
             if(c.allStorySites())for(Player owner:activeAccounts())if(!owner.profile.sitesPaid){owner.profile.sitesPaid=true;owner.profile.tokens+=5;}
@@ -1227,6 +1240,50 @@ public final class Progression {
         if(a.has(36)&&st.isOf(Blocks.DEEPSLATE)&&random.nextInt(100)<15)give(p,Items.QUARTZ,1);
         if(a.has(39)&&st.isIn(BlockTags.DIAMOND_ORES)&&random.nextInt(100)<25)give(p,Items.DIAMOND,1);
         if(id(p.getServerWorld()).equals(Sites.RIFT)&&random.nextInt(25)==0)give(p,Relics.items.get(14),1);
+    }
+    private void lab(ServerPlayerEntity p,int n){
+        if(n<0||n>=4||p.isSpectator()||p.getServerWorld()!=server.getOverworld())return;
+        var r=region(p.getServerWorld());Player d=data(p);var a=d.profile;
+        if(!r.technology.contains(4)||a.samples.contains(n))return;
+        boolean nearby=r.workshops.keySet().stream().map(BlockPos::fromLong).anyMatch(at->
+            at.getSquaredDistance(p.getBlockPos())<=64&&p.getServerWorld().getBlockState(at.up()).isOf(Blocks.LECTERN));
+        if(!nearby){notice(p,"error","Нужен анализатор в радиусе 8 блоков","",0);return;}
+        long time=server.getOverworld().getTime();
+        if(a.currentSample>=0){
+            if(a.currentSample!=n||time<a.sampleReady)return;
+            a.currentSample=-1;a.samples.add(n);d.credit(120);d.awardXp(100,config);
+            if(a.samples.size()==4){a.tokens+=3;notice(p,"main","Коллекция образцов · +3 жетона","",2);}
+            notice(p,"main","Открыто измерение: "+Frontiers.NAMES[n],"",1);
+        }else{
+            Item sample=Industry.item(Frontiers.SAMPLE[n]);
+            if(inventory(p,sample)<2||inventory(p,Industry.parts.get(43))<1){notice(p,"error","Нужна сводка данных и два образца","",0);return;}
+            consume(p,sample,2);consume(p,Industry.parts.get(43),1);a.currentSample=n;a.sampleReady=time+(a.has(6)?600:1200);
+            notice(p,"quest","Образец принят","",0);
+        }
+        dirty=true;save();
+    }
+    private void frontier(ServerPlayerEntity p,int n){
+        if(n<0||n>3||p.isSpectator())return;
+        var a=data(p).profile;ServerWorld dest=server.getOverworld();
+        boolean returning=Frontiers.index(id(p.getServerWorld()))>=0;
+        if(!returning){
+            if(p.getServerWorld()!=dest||!a.samples.contains(n))return;
+            dest=server.getWorld(net.minecraft.registry.RegistryKey.of(net.minecraft.registry.RegistryKeys.WORLD,Relics.id(Frontiers.IDS.get(n))));
+            if(dest==null){notice(p,"error","Измерение недоступно. Нужен новый мир","",0);return;}
+            if(!region(dest).initialized){
+                dest.getChunk(0,0);initialize(dest,new BlockPos(8,Frontiers.floor(dest,8,8,n),8),false);
+            }
+        }
+        Region r=region(dest);BlockPos point=new BlockPos(r.anchorX,r.anchorY,r.anchorZ);
+        dest.getChunk(point.getX()>>4,point.getZ()>>4);
+        for(int i=0;i<20;i++){
+            BlockPos at=point.up(i);
+            if(!dest.getBlockState(at).isAir()||!dest.getBlockState(at.up()).isAir()||!dest.getBlockState(at.down()).isSolidBlock(dest,at.down()))continue;
+            p.stopRiding();p.fallDistance=0;p.setVelocity(0,0,0);p.teleport(dest,at.getX()+.5,at.getY(),at.getZ()+.5,p.getYaw(),0);
+            if(!returning&&a.destinations.add(n)){a.tokens++;notice(p,"main","Новый мир · +1 жетон","",1);}
+            dirty=true;save();return;
+        }
+        notice(p,"error","Место перехода занято","",0);
     }
     private void recall(ServerPlayerEntity p){
         var a=data(p).profile;long now=System.currentTimeMillis();
@@ -1303,21 +1360,21 @@ public final class Progression {
     public void scanAnomalies(ServerPlayerEntity p){
         if(p.getItemCooldownManager().isCoolingDown(Relics.scanner))return;
         Region r=region(p.getServerWorld());int x=p.getBlockX()>>4,z=p.getBlockZ()>>4;
-        ComplexPlan found=null;long nearest=Long.MAX_VALUE;
+        int radius=data(p).profile.has(9)?24:12;ComplexPlan found=null;long nearest=Long.MAX_VALUE;
         for(ComplexPlan plan:r.complexes.values()){
             if(plan.restored&&plan.secretOpened)continue;
             long dx=plan.x-x,dz=plan.z-z,distance=dx*dx+dz*dz;
-            if(distance<=144&&distance<nearest){nearest=distance;found=plan;}
+            if(distance<=radius*radius&&distance<nearest){nearest=distance;found=plan;}
         }
         if(found!=null){
             String depth=found.underground?" · глубина около Y="+(Math.round(found.y/8f)*8):" · поверхность";
             p.sendMessage(Text.literal("§dСканер: §fсигнал в чанке "+found.x+", "+found.z+depth+" · "+found.signalName()),false);
         }else{
-            Set<String> names=Sites.visible(r,12).keySet();
-            String best=null;for(String k:names){if(r.visited.contains(k))continue;int[] a=coords(k);long dx=a[0]-x,dz=a[1]-z,dist=dx*dx+dz*dz;if(dist<=144&&dist<nearest){nearest=dist;best=k;}}
+            Set<String> names=Sites.visible(r,radius).keySet();
+            String best=null;for(String k:names){if(r.visited.contains(k))continue;int[] a=coords(k);long dx=a[0]-x,dz=a[1]-z,dist=dx*dx+dz*dz;if(dist<=radius*radius&&dist<nearest){nearest=dist;best=k;}}
             p.sendMessage(Text.literal(best==null?"§7Сигналов поблизости нет.":"§dСканер: §fсигнал в чанке "+best),false);
         }
-        p.getItemCooldownManager().set(Relics.scanner,200);
+        p.getItemCooldownManager().set(Relics.scanner,radius==24?100:200);
     }
     private void expeditionTick(ServerPlayerEntity p,Player d){
         Region r=region(p.getServerWorld());ComplexPlan plan=ModularSites.known(r,p.getBlockX()>>4,p.getBlockZ()>>4);

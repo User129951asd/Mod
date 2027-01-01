@@ -1,6 +1,7 @@
 package dev.chunkprogression.client;
 
 import dev.chunkprogression.Industry;
+import dev.chunkprogression.Frontiers;
 import dev.chunkprogression.Catalog;
 import dev.chunkprogression.Campaign;
 import dev.chunkprogression.Territory;
@@ -48,7 +49,7 @@ public final class ProgressionScreen extends Screen {
     private final Map<String,Long> press=new HashMap<>();
     private final Map<String,TextFieldWidget> adminFields=new LinkedHashMap<>();
     private TextFieldWidget focusedField;
-    private int lineIndex,industryPage,techIndex;private boolean developer,guide; private final Set<TextFieldWidget> visibleFields=new HashSet<>(); private long lastRadar; private String lastArea=""; private boolean adminVisible,adminPage,boxDrag; private int dailyPage;
+    private int lineIndex,industryPage,techIndex,sampleIndex;private boolean developer,guide; private final Set<TextFieldWidget> visibleFields=new HashSet<>(); private long lastRadar; private String lastArea=""; private boolean adminVisible,adminPage,boxDrag; private int dailyPage;
     private double scale=1,ox,oy;
     private int mapX,mapY,mapW,mapH,sliderX,sliderY,sliderW,sliderMax;
     private boolean mapEnabled,mapDrag,sliderDrag,scrollDrag;
@@ -206,9 +207,21 @@ public final class ProgressionScreen extends Screen {
         var v=ProgressionClient.view;
         if(v==null)return;
         int x=L+10,w=CW-20;
-        String[] labels={"Сборка","Рецепты","Технологии","Сеть","Заказы"};
-        for(int i=0;i<5;i++){int page=i;button(c,"book"+i,labels[i],x+i*74,20,71,20,mx,my,true,i==industryPage,()->industryPage=page);}
+        String[] labels={"Сборка","Рецепты","Технологии","Сеть","Заказы","Лаб."};
+        for(int i=0;i<6;i++){int page=i;button(c,"book"+i,labels[i],x+i*61,20,59,20,mx,my,true,i==industryPage,()->industryPage=page);}
         button(c,"exitBook","Назад",x,274,w,20,mx,my,true,false,()->guide=false);
+        if(industryPage==5){
+            var a=v.profile;int n=sampleIndex;
+            text(c,"Исследования "+a.samples.size()+"/4   ·   Посещено миров "+a.destinations.size()+"/4",x,51,GOLD,w);
+            for(int i=0;i<4;i++){
+                int id=i;button(c,"lab"+i,Frontiers.NAMES[i],x+(i%2)*184,70+i/2*26,181,23,mx,my,true,n==i,()->sampleIndex=id);
+            }
+            text(c,"Образцы: "+ProgressionClient.itemName("minecraft:"+Frontiers.SAMPLE[n])+" ×2 + сводка данных",x,130,TEXT,w);
+            paragraph(c,"В обычном мире изучите лабораторию. Запустите станок №22 с кафедрой. Дважды обработайте 8 листов бумаги и заберите сводку. Исследуйте рядом со станком.",x,151,w,MUTED);
+            boolean back=Frontiers.index(v.dimension)>=0;
+            String label=back?"Вернуться в обычный мир":a.samples.contains(n)?"Перейти":!v.labReady?"Изучите лабораторию":a.currentSample<0?"Начать анализ":a.currentSample!=n?"Анализ: "+Frontiers.NAMES[a.currentSample]:v.labRemaining>0?"Осталось "+((v.labRemaining+19)/20)+" с":"Забрать результат";
+            button(c,"sample",label,x,230,w,25,mx,my,back||v.dimension.equals("minecraft:overworld")&&(a.samples.contains(n)||v.labReady&&(a.currentSample<0||a.currentSample==n&&v.labRemaining==0)),false,()->action(back||a.samples.contains(n)?"frontier":"lab",n,0));return;
+        }
         if(industryPage==1){
             var line=Industry.LINES.get(lineIndex);
             int idx=lineIndex;
@@ -833,7 +846,7 @@ public final class ProgressionScreen extends Screen {
         card(c,x,57,w,61,ACCENT);
         centered(c,String.format(Locale.ROOT,"%.1f%%",score>=100?100:Math.floor(score*10)/10),x+w/2,70,score>=100?GOLD:TEXT,w-10);
         bar(c,x+12,92,w-24,10,(long)Math.round(score*100),10000,GREEN);
-        String[] names={"Главные задания","Сюжетные задания","Записи архива","Типы структур"};
+        String[] names={"Главные задания","Сюжетные задания","Архив целиком","Типы структур"};
         int[] values={v.main,v.step,v.profile.entries(v.archive.size(),v.siteCount),v.siteCount},max={100,50,Campaign.ARCHIVE_TOTAL,Campaign.SITE.length};
         int[] cols={GOLD,ACCENT,0xff71d6ff,GREEN};
         for(int i=0;i<4;i++){
@@ -896,7 +909,7 @@ public final class ProgressionScreen extends Screen {
             else paragraph(c,task.kind().equals("site")?v.bearing:"Подойдут также дёрн, гранит, диорит и андезит. Поставленные блоки не считаются.",x+8,yy+35,w-16,MUTED);
         }
     }
-    private static final String[] ICONS=("map compass spyglass golden_pickaxe daylight_detector cartography_table experience_bottle torch ender_eye lodestone "+
+    private static final String[] ICONS=("map compass spyglass golden_pickaxe daylight_detector cartography_table brewing_stand lightning_rod ender_eye compass "+
         "copper_ingot golden_apple emerald experience_bottle gold_block emerald_block enchanting_table nether_star diamond clock "+
         "turtle_helmet lantern leather_boots magma_cream rabbit_foot feather glistering_melon_slice bread shield netherite_sword "+
         "iron_pickaxe coal wheat oak_sapling flint raw_iron quartz diamond_pickaxe fishing_rod diamond "+
@@ -906,21 +919,26 @@ public final class ProgressionScreen extends Screen {
     private void skills(DrawContext c,Net.View v,int mx,int my){
         var a=v.profile;int x=L+10,w=CW-20;
         heading(c,"Древо навыков","Свободно очков: "+a.points(v.step)+"   ·   Изучено "+a.skills.size()+" / 60");
-        int hoverNode=-1;
-        for(int b=0;b<6;b++){
-            int y=66+b*29,col=COLORS[b];int bx=x+73;
-            text(c,Campaign.BRANCH[b],x,y-4,col,70);
-            for(int i=0;i<9;i++)link(c,bx+i*31,y,bx+(i+1)*31,y,a.has(b*10+i)?col:0xff423954);
-            for(int i=0;i<10;i++){
-                int n=b*10+i,xx=bx+i*31;
-                boolean have=a.has(n),visible=a.visible(n);
-                if(!visible){disc(c,xx,y,5,0xff100f16);continue;}
-                node(c,"skill"+n,xx,y,10,m.node==n,true,have?col:GOLD,"minecraft:"+ICONS[n],mx,my,()->m.node=n);
-                if(have)disc(c,xx+8,y+8,3,GREEN);
-                if(inside(mx,my,xx-12,y-12,24,24))hoverNode=n;
-            }
-        }
         if(!a.visible(m.node))m.node=0;
+        int branch=m.node/10;
+        for(int b=0;b<6;b++){
+            int base=b*10,done=0;
+            while(done<10&&a.has(base+done))done++;
+            int next=base+Math.min(9,done);
+            int bx=x+b%3*123,by=49+b/3*25;
+            button(c,"branch"+b,Campaign.BRANCH[b]+" · "+done+"/10",bx,by,119,21,mx,my,true,b==branch,()->m.node=next);
+            c.fill(bx+1,by+19,bx+1+done*11,by+21,COLORS[b]);
+        }
+        int hoverNode=-1;
+        int[] xs={30,106,182,258,334,334,258,182,106,30};
+        int[] ys={125,135,125,135,125,191,181,191,181,191};
+        for(int i=0;i<9;i++)link(c,x+xs[i],ys[i],x+xs[i+1],ys[i+1],a.has(branch*10+i)?COLORS[branch]:0xff423954);
+        for(int i=0;i<10;i++){
+            int n=branch*10+i,xx=x+xs[i],yy=ys[i];boolean visible=a.visible(n);
+            node(c,"skill"+n,xx,yy,visible?16:9,m.node==n,visible,a.has(n)?COLORS[branch]:GOLD,visible?"minecraft:"+ICONS[n]:null,mx,my,visible?()->m.node=n:null);
+            if(a.has(n))disc(c,xx+11,yy+11,4,GREEN);
+            if(visible&&inside(mx,my,xx-17,yy-17,34,34))hoverNode=n;
+        }
         int n=hoverNode>=0?hoverNode:m.node;
         boolean have=a.has(n),ready=n%10==0||a.has(n-1);
         card(c,x,235,w,61,COLORS[n/10]);

@@ -34,6 +34,7 @@ final class Workshop {
         Industry.route(world,region,p,machine,barrel);
         if(machine.fault)return "Перегрузка: снимите блок красного камня и нажмите факелом";
         if(generator==Blocks.REDSTONE_BLOCK){
+            if(machine.energy>90&&world.getPlayers().stream().anyMatch(player->player.getBlockPos().getSquaredDistance(p)<=256&&ChunkProgression.engine.surgeProtection(player)))machine.energy=90;
             if(machine.energy>90){machine.fault=true;machine.energy=0;return "Перегрузка";}
             machine.energy+=30;
         }else

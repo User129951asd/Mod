@@ -43,7 +43,7 @@ public final class Net {
         public boolean admin,teamMode,radar;
         public int contract;public boolean fulfilled;public long production;public int machines,energy,faults;
         public Set<Integer> technology=Set.of(); public Set<String> products=Set.of();
-        public String event="";
+        public String event="";public long labRemaining;public boolean labReady;
         public Map<String,List<String>> footprints=new HashMap<>();public String bearing="";public int pending;public boolean legacy;public Campaign.Profile profile; public int step,ending,progress,online,votes[],route[];public boolean voted;
         public Map<String,Integer> markers,sites;
         public Set<String> underground=Set.of();
