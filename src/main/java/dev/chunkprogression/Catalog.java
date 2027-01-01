@@ -20,7 +20,7 @@ public final class Catalog {
     private static Spec d(String id){return s("dimension","minecraft:"+id,1);}
     public static final List<Spec> MAIN=List.of(
         // 1-10: starting survival, no rare biome or purchased items required.
-        c("stick",4),c("crafting_table",1),c("wooden_pickaxe",1),c("stone_pickaxe",1),c("stone_axe",1),c("oak_planks",4),c("furnace",1),a("charcoal",1),c("torch",8),c("chest",1),
+        c("stick",4),c("crafting_table",1),c("wooden_pickaxe",1),c("stone_pickaxe",1),c("stone_axe",1),c("stone_shovel",1),c("furnace",1),a("charcoal",1),c("torch",8),c("chest",1),
         // 11-20: basic construction and stockpiles.
         c("stone_hoe",1),a("wheat_seeds",1),c("barrel",1),c("stone_sword",1),s("below","40",1),a("wheat",1),c("campfire",1),a("iron_ingot",2),c("iron_sword",1),c("shield",1),
         // 21-30: tools, farming and the first serious expeditions.

@@ -356,7 +356,7 @@ public final class Progression {
             Map<String,Long> current=new HashMap<>();long held=0;
             for(var member:server.getPlayerManager().getPlayerList()){
                 current.put(member.getUuidAsString(),metric(member,d,q));
-                if(q==d.active&&("acquire".equals(q.kind)||"craft".equals(q.kind)))held+=inventory(member,item(q.target));
+                if(d.main>0&&q==d.active&&("acquire".equals(q.kind)||"craft".equals(q.kind)))held+=inventory(member,item(q.target));
             }
             q.progress=(int)Math.min(q.amount,Math.max(q.progress,Math.max(held,q.teamDelta(current))));
         }else if("chunks".equals(q.kind)){
@@ -367,7 +367,7 @@ public final class Progression {
         }else if("excavate".equals(q.kind)){return;}
         else if("dimension".equals(q.kind)||"below".equals(q.kind)||"height".equals(q.kind)){q.progress=(int)metric(p,d,q);}
         else if(q==d.active&&("acquire".equals(q.kind)||"craft".equals(q.kind))){
-            int held=inventory(p,item(q.target));
+            int held=d.main==0 ? 0 : inventory(p,item(q.target));
             long made="craft".equals(q.kind)?metric(p,d,q)-q.base:0;
             q.progress=(int)Math.min(q.amount,Math.max(q.progress,Math.max(held,made)));
         }

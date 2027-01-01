@@ -4,7 +4,7 @@ plugins {
     id 'fabric-loom' version '1.7.4'
     id 'maven-publish'
 }
-version = '1.0.0-alpha.7'
+version = '1.0.0-alpha.8'
 group = 'dev.chunkprogression'
 base { archivesName = 'chunk-progression' }
 repositories { mavenCentral() }
@@ -45,7 +45,7 @@ if (System.getenv('CI') == 'true') {
             if(!file('run/logs/latest.log').exists() || !file('run/logs/latest.log').text.contains('Done (')) {
                 throw new GradleException('Minecraft server did not finish startup')
             }
-            if(!file('run/logs/latest.log').text.contains('CP_FACTORY_PASS operations=103 worlds=4')){
+            if(!file('run/logs/latest.log').text.contains('CP_FACTORY_PASS operations=103 worlds=4 drill=ok repair=ok network=ok')){
                 throw new GradleException('Industrial simulation did not complete')
             }
         }
