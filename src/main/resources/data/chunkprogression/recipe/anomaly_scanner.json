@@ -1,0 +1,1 @@
+{"type":"minecraft:crafting_shaped","category":"equipment","pattern":[" A ","CRC"," I "],"key":{"A":{"item":"minecraft:amethyst_shard"},"C":{"item":"minecraft:copper_ingot"},"R":{"item":"minecraft:redstone"},"I":{"item":"minecraft:iron_ingot"}},"result":{"id":"chunkprogression:anomaly_scanner","count":1}}

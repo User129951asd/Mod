@@ -13,7 +13,10 @@ import net.minecraft.entity.effect.StatusEffect;
 import net.minecraft.registry.entry.RegistryEntry;
 
 public final class Relics {
-    public static final List<Item> items=new ArrayList<>();
+    public static final List<Item> items=new ArrayList<>(),collection=new ArrayList<>();
+    public static Item scanner;
+    public static final String[] COLLECTION_NAMES={"Пыльный компас","Сердце шахты","Осколок лунного стекла","Капля глубин","Перо пустоты","Тепловой предохранитель","Амулет находок","Капсула Веры"};
+    public static final String[] COLLECTION_EFFECTS={"Скорость при беге","Спешка ниже Y=40","Ночное зрение ниже Y=40","Дыхание под водой","Плавное падение","Огнестойкость при возгорании","Удача","Регенерация при низком здоровье"};
     public static final List<Block> blocks=new ArrayList<>();
     public static final List<RegistryEntry<StatusEffect>> effects=List.of(StatusEffects.SPEED,StatusEffects.HASTE,StatusEffects.JUMP_BOOST,StatusEffects.NIGHT_VISION,StatusEffects.WATER_BREATHING,StatusEffects.REGENERATION,StatusEffects.RESISTANCE,StatusEffects.FIRE_RESISTANCE,StatusEffects.STRENGTH,StatusEffects.SLOW_FALLING,StatusEffects.ABSORPTION,StatusEffects.GLOWING,StatusEffects.DOLPHINS_GRACE,StatusEffects.LUCK,StatusEffects.INVISIBILITY,StatusEffects.HEALTH_BOOST,StatusEffects.SATURATION,StatusEffects.SLOWNESS,StatusEffects.LEVITATION,StatusEffects.CONDUIT_POWER);
     public static Identifier id(String path){return Identifier.of("chunkprogression",path);}
@@ -38,6 +41,25 @@ public final class Relics {
             return TypedActionResult.success(stack,w.isClient);
         }
     }
+    static class ExpeditionRelic extends Item {
+        final int index;
+        ExpeditionRelic(int i,Settings settings){super(settings);index=i;}
+        @Override public void appendTooltip(ItemStack stack,Item.TooltipContext context,List<Text> tooltip,net.minecraft.item.tooltip.TooltipType type){
+            tooltip.add(Text.literal(COLLECTION_EFFECTS[index]+" · пока в инвентаре").formatted(Formatting.AQUA));
+            tooltip.add(Text.literal("Только тайники экспедиций").formatted(Formatting.GRAY));
+        }
+    }
+    static class Scanner extends Item {
+        Scanner(Settings settings){super(settings);}
+        @Override public TypedActionResult<ItemStack> use(World w,PlayerEntity player,Hand hand){
+            ItemStack stack=player.getStackInHand(hand);
+            if(player instanceof ServerPlayerEntity p&&ChunkProgression.engine!=null)ChunkProgression.engine.scanAnomalies(p);
+            return TypedActionResult.success(stack,w.isClient);
+        }
+        @Override public void appendTooltip(ItemStack stack,Item.TooltipContext context,List<Text> tooltip,net.minecraft.item.tooltip.TooltipType type){
+            tooltip.add(Text.literal("ПКМ: ближайший сигнал и глубина").formatted(Formatting.AQUA));
+        }
+    }
     public static void init(){
         for(int i=0;i<150;i++){
             Item.Settings s=new Item.Settings();
@@ -59,8 +81,10 @@ public final class Relics {
             else result=new Usable(i,s.maxCount(i<45?1:16).rarity(i<35?Rarity.EPIC:Rarity.UNCOMMON));
             items.add(Registry.register(Registries.ITEM,k,result));
         }
+        for(int i=0;i<COLLECTION_NAMES.length;i++)collection.add(Registry.register(Registries.ITEM,id("expedition_relic_"+i),new ExpeditionRelic(i,new Item.Settings().maxCount(1).rarity(Rarity.EPIC))));
+        scanner=Registry.register(Registries.ITEM,id("anomaly_scanner"),new Scanner(new Item.Settings().maxCount(1).rarity(Rarity.UNCOMMON)));
         Registry.register(Registries.ITEM_GROUP,id("relics"),net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup.builder()
             .displayName(Text.literal("Chunk Progression")).icon(()->new ItemStack(items.get(15)))
-            .entries((context,entries)->items.forEach(entries::add)).build());
+            .entries((context,entries)->{items.forEach(entries::add);collection.forEach(entries::add);entries.add(scanner);}).build());
     }
 }

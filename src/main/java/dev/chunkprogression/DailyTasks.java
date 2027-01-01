@@ -7,25 +7,38 @@ public final class DailyTasks {
     private DailyTasks(){}
     public static String key(Data.Quest q){return q.kind+"|"+q.target;}
     public static int amount(Random random,int min,int max){return min+random.nextInt(Math.max(1,max-min+1));}
+    public static boolean combat(Data.Quest q){return q!=null&&(q.kind.equals("kill")||q.kind.equals("hunt"));}
+    public static int difficulty(Data.Quest q){
+        return switch(q.kind){
+            case "walk","sprint","swim" -> q.amount<=100?1:2;
+            case "mine","place","excavate","craft" -> q.amount<=12?1:2;
+            case "chunks","fish","eat","climb","acquire","biomes","smelt" -> q.amount<=3?1:2;
+            default -> 1;
+        };
+    }
+    public static String group(Data.Quest q){
+        return switch(q.kind){case "excavate","mine"->"mining";case "walk","sprint","sneakwalk","jump","climb","swim","chunks","biomes"->"exploration";case "craft","smelt"->"crafting";default->q.kind;};
+    }
     public static List<Data.Quest> select(List<Data.Quest> choices,List<String> recent,Random random){
-        List<Data.Quest> pool=new ArrayList<>(choices),result=new ArrayList<>();
+        List<Data.Quest> pool=new ArrayList<>(choices.stream().filter(q->!combat(q)).toList()),result=new ArrayList<>();
         Collections.shuffle(pool,random);
         Set<String> groups=new HashSet<>(),keys=new HashSet<>();
-        // Prefer fresh objectives, then distinct activities, then safe fallback tasks.
-        for(int pass=0;pass<4&&result.size()<3;pass++){
-            for(Data.Quest q:pool){
-                String key=key(q);
-                String group=q.kind.equals("excavate")?"mine":q.kind.equals("walk")||q.kind.equals("sprint")||q.kind.equals("sneakwalk")?"movement":q.kind;
-                if(keys.contains(key)||(pass<2&&recent.contains(key))||(pass%2==0&&groups.contains(group)))continue;
-                result.add(q);keys.add(key);groups.add(group);
-                if(result.size()==3)break;
+        // One easy, one medium and a freely selected third task. Prefer different activities.
+        for(int slot=0;slot<3;slot++){
+            int wanted=slot==0?1:slot==1?2:0;Data.Quest picked=null;
+            for(int pass=0;pass<8&&picked==null;pass++)for(Data.Quest q:pool){
+                String key=key(q),group=group(q);
+                if(keys.contains(key)||(pass<4&&wanted!=0&&difficulty(q)!=wanted)||(pass%4<2&&recent.contains(key))||(pass%2==0&&groups.contains(group)))continue;
+                picked=q;break;
             }
+            if(picked==null)break;
+            picked.difficulty=difficulty(picked);result.add(picked);keys.add(key(picked));groups.add(group(picked));
         }
         return result;
     }
     public static void remember(List<String> recent,List<Data.Quest> selected){
         for(Data.Quest q:selected){recent.remove(key(q));recent.add(key(q));}
-        while(recent.size()>9)recent.removeFirst();
+        while(recent.size()>15)recent.removeFirst();
     }
     /** One special contract on every third sunrise (days 3, 6, 9...). */
     public static boolean challengeDay(long day){return day>0&&Math.floorMod(day,3)==0;}
@@ -33,12 +46,12 @@ public final class DailyTasks {
         List<Data.Quest> candidates=new ArrayList<>();
         for(Data.Quest q:choices){
             // Choose achievable quantities, not a multiplication of scarce items.
-            if(!Set.of("walk","sprint","jump","climb","swim","place","eat","craft","mine","fish","kill","hunt","breed","excavate","smelt","chunks").contains(q.kind))continue;
+            if(!Set.of("walk","sprint","jump","climb","swim","place","eat","craft","mine","fish","breed","excavate","smelt","chunks").contains(q.kind))continue;
             if(key(q).equals(previous))continue;
             int amount=q.amount;
             if(q.kind.equals("walk"))amount=amount(random,900,1800);
             else if(q.kind.equals("sprint"))amount=amount(random,600,1100);
-            else if(q.kind.equals("mine")&&amount<96||q.kind.equals("craft")&&amount<48||q.kind.equals("place")&&amount<48||q.kind.equals("climb")&&amount<120||q.kind.equals("swim")&&amount<180||q.kind.equals("fish")&&amount<10||q.kind.equals("kill")&&amount<10||q.kind.equals("chunks")&&amount<8||q.kind.equals("excavate")&&amount<120||q.kind.equals("eat")||q.kind.equals("jump"))continue;
+            else if(q.kind.equals("mine")&&amount<96||q.kind.equals("craft")&&amount<48||q.kind.equals("place")&&amount<48||q.kind.equals("climb")&&amount<120||q.kind.equals("swim")&&amount<180||q.kind.equals("fish")&&amount<10||q.kind.equals("chunks")&&amount<8||q.kind.equals("excavate")&&amount<120||q.kind.equals("eat")||q.kind.equals("jump"))continue;
             Data.Quest c=new Data.Quest(q.kind,q.target,amount,180+Math.min(180,level*3),150+Math.min(350,level*5));
             c.dimension=q.dimension;c.base=q.base;candidates.add(c);
         }

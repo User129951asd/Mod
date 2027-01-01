@@ -14,13 +14,13 @@ class ExpeditionTest {
     @Test void completedWorld(){
         assertEquals(0,Campaign.completion(0,0,0,0));
         assertEquals(25,Campaign.completion(100,0,0,0));
-        assertTrue(Campaign.completion(100,50,50,47)<100);
-        assertEquals(100,Campaign.completion(100,50,50,48));
+        assertTrue(Campaign.completion(100,50,50,55)<100);
+        assertEquals(100,Campaign.completion(100,50,50,56));
         assertEquals(100,Campaign.completion(101,100,100,100));
     }
     @Test void extraSitesAndSkillEffects(){
         Data.Region r=new Data.Region();r.anchorX=112;r.anchorZ=-96;
-        assertEquals(48,Campaign.SITE.length);assertEquals(48,Sites.tiers.length);
+        assertEquals(56,Campaign.SITE.length);assertEquals(56,Sites.tiers.length);
         Set<String> used=new HashSet<>();
         for(int i=0;i<Sites.extraRoute.length;i++){
             int x=7+Sites.extraRoute[i][0],z=-6+Sites.extraRoute[i][1];

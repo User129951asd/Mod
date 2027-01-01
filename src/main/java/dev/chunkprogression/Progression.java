@@ -34,7 +34,7 @@ public final class Progression {
     private final Map<UUID,Last> last=new HashMap<>();
     public final MiningScope<ServerPlayerEntity> miningScope=new MiningScope<>();
     private int opening;
-    private final Map<UUID,Long> impactTimes=new HashMap<>();
+    private final Map<UUID,Long> impactTimes=new HashMap<>(),expeditionEffects=new HashMap<>();
     private final Map<UUID,Net.Survey> surveyResults=new HashMap<>();
     private final Map<UUID,Long> surveyTicks=new HashMap<>(),surveyReadTicks=new HashMap<>();
     private final Map<UUID,Long> requestTicks=new HashMap<>();
@@ -54,7 +54,7 @@ public final class Progression {
             int previousBaseXp=existed?config.baseXp:100,previousXpIncrement=existed?config.xpIncrement:35;
             state=Store.read(savePath,Data.class,new Data());
             if(state.version<3&&java.nio.file.Files.exists(savePath))state.legacy=true;
-            if(state.version<1||state.version>8)throw new IOException("Unsupported save format "+state.version);
+            if(state.version<1||state.version>9)throw new IOException("Unsupported save format "+state.version);
             if(state.version==1&&java.nio.file.Files.exists(savePath)){
                 Path backup=savePath.resolveSibling("state-pre-0.2.0.json");
                 if(!java.nio.file.Files.exists(backup))java.nio.file.Files.copy(savePath,backup);
@@ -85,7 +85,22 @@ public final class Progression {
                 for(Region r:state.worlds.values()) {r.surveyed.clear();r.markers.clear();}
                 dirty=true;
             }
-            state.version=8;
+            if(state.version<9){
+                if(java.nio.file.Files.exists(savePath)){
+                    Path backup=savePath.resolveSibling("state-pre-0.9.0.json");
+                    if(!java.nio.file.Files.exists(backup))java.nio.file.Files.copy(savePath,backup);
+                }
+                for(Player d:state.players.values()){
+                    // Previously unlocked story notes remain available; all future chest finds are personal.
+                    d.archive.addAll(state.story.archive);
+                    Quest q=Catalog.main(d.main,config);
+                    if(q!=null&&(d.active==null||!q.kind.equals(d.active.kind)||!q.target.equals(d.active.target)||q.amount!=d.active.amount))d.active=q;
+                    for(Quest t:d.daily)t.difficulty=DailyTasks.difficulty(t);
+                }
+                for(Region r:state.worlds.values()){r.surveyed.clear();r.markers.clear();}
+                dirty=true;
+            }
+            state.version=9;
         } catch(IOException e){throw new IllegalStateException("Chunk Progression: refusing to overwrite unreadable data",e);}
     }
     public void start(){
@@ -248,7 +263,7 @@ public final class Progression {
         }
         advancements(p,d);
     }
-    public void leave(ServerPlayerEntity p){catches.remove(p.getUuid());last.remove(p.getUuid());impactTimes.remove(p.getUuid());requestTicks.remove(p.getUuid());surveyResults.remove(p.getUuid());surveyTicks.remove(p.getUuid());surveyReadTicks.remove(p.getUuid());save();}
+    public void leave(ServerPlayerEntity p){catches.remove(p.getUuid());last.remove(p.getUuid());impactTimes.remove(p.getUuid());requestTicks.remove(p.getUuid());surveyResults.remove(p.getUuid());surveyTicks.remove(p.getUuid());surveyReadTicks.remove(p.getUuid());resourceHints.remove(p.getUuid());expeditionEffects.remove(p.getUuid());save();}
     private void boundary(ServerPlayerEntity p){
         ServerWorld w=p.getServerWorld();Region r=region(w);
         if(!r.initialized)initialize(w,p.getBlockPos(),w==server.getOverworld());
@@ -342,7 +357,8 @@ public final class Progression {
     }
     private int held(ServerPlayerEntity p,String name){return inventory(p,item("minecraft:"+name));}
     private void recipe(List<Quest> choices,ServerPlayerEntity p,Player d,String name,DailyTasks.Recipe recipe,int budget){
-        int count=DailyTasks.craftAmount(recipe,budget,random);
+        int cap=Math.max(recipe.output(),Math.min(recipe.max(),d.level<15?12+recipe.output():24+recipe.output()));
+        int count=DailyTasks.craftAmount(new DailyTasks.Recipe(recipe.result(),recipe.input(),recipe.output(),cap),budget,random);
         if(count>0&&item("minecraft:"+name)!=Items.AIR)choices.add(dailyQuest(p,d,"craft","minecraft:"+name,count));
     }
     private void recipe(List<Quest> choices,ServerPlayerEntity p,Player d,String name,int input,int output,int max,int budget){
@@ -390,34 +406,29 @@ public final class Progression {
         for(var entry:r.totals.entrySet()){
             Block b=block(entry.getKey());long count=entry.getValue();
             if(b==Blocks.AIR||!canMine(p,b))continue;
-            if(count>=8)natural.add(entry.getKey());available+=count;
+            if(count>=2)natural.add(entry.getKey());available+=count;
         }
         Collections.shuffle(natural,random);
         for(String id:natural.stream().limit(8).toList()){
-            int max=(int)Math.min(r.remaining(id),40+tier*12);
-            choices.add(dailyQuest(p,d,"mine",id,DailyTasks.amount(random,Math.min(8,max),max)));
+            long stock=r.remaining(id);boolean rare=ResourceHints.rare(id,stock);
+            int max=(int)Math.min(stock,rare?Math.min(10,Math.max(2,stock/2)):24+tier*4);
+            choices.add(dailyQuest(p,d,"mine",id,DailyTasks.amount(random,Math.min(rare?2:4,max),max)));
         }
-        if(available>=24&&random.nextInt(12)==0)
-            choices.add(dailyQuest(p,d,"excavate","",DailyTasks.amount(random,24,(int)Math.min(100,available))));
+        if(available>=16&&random.nextInt(15)==0)
+            choices.add(dailyQuest(p,d,"excavate","",DailyTasks.amount(random,8,(int)Math.min(24,available))));
         List<Quest> building=new ArrayList<>();
         for(String t:List.of("cobblestone","dirt","torch","oak_planks","spruce_planks","stone_bricks","glass","sandstone","oak_fence","bricks","ladder","cobbled_deepslate")){
             int n=held(p,t);
-            if(n>=4)building.add(dailyQuest(p,d,"place","minecraft:"+t,DailyTasks.amount(random,4,Math.min(32,n))));
+            if(n>=2)building.add(dailyQuest(p,d,"place","minecraft:"+t,DailyTasks.amount(random,2,Math.min(12,n))));
         }
         Collections.shuffle(building,random);choices.addAll(building.stream().limit(3).toList());
         for(String food:List.of("bread","apple","carrot","baked_potato","cooked_beef","cooked_porkchop","cooked_chicken","cooked_cod","cooked_salmon","melon_slice","sweet_berries")){
             int n=held(p,food);
-            if(n>=2&&p.getWorld().getDifficulty()!=net.minecraft.world.Difficulty.PEACEFUL)choices.add(dailyQuest(p,d,"eat","minecraft:"+food,DailyTasks.amount(random,2,Math.min(6,n))));
+            if(n>=2&&p.getWorld().getDifficulty()!=net.minecraft.world.Difficulty.PEACEFUL)choices.add(dailyQuest(p,d,"eat","minecraft:"+food,DailyTasks.amount(random,1,Math.min(3,n))));
         }
-        Map<String,Integer> hostiles=new HashMap<>();
-        for(var mob:p.getServerWorld().getEntitiesByClass(net.minecraft.entity.mob.HostileEntity.class,p.getBoundingBox().expand(24),m->m.isAlive()&&open(p.getServerWorld(),m.getBlockPos()))){
-            hostiles.merge(Registries.ENTITY_TYPE.getId(mob.getType()).toString(),1,Integer::sum);
-        }
-        for(var e:hostiles.entrySet())if(e.getValue()>=2)
-            choices.add(dailyQuest(p,d,"kill",e.getKey(),DailyTasks.amount(random,2,Math.min(5,e.getValue()))));
-        if(held(p,"fishing_rod")>0&&p.isTouchingWater())choices.add(dailyQuest(p,d,"fish","",DailyTasks.amount(random,2,5+tier)));
-        if(p.isTouchingWater())choices.add(dailyQuest(p,d,"swim","",DailyTasks.amount(random,40,100+tier*20)));
-        if(held(p,"ladder")>0||p.isClimbing())choices.add(dailyQuest(p,d,"climb","",DailyTasks.amount(random,12,40+tier*6)));
+        if(held(p,"fishing_rod")>0&&p.isTouchingWater())choices.add(dailyQuest(p,d,"fish","",DailyTasks.amount(random,1,3)));
+        if(p.isTouchingWater())choices.add(dailyQuest(p,d,"swim","",DailyTasks.amount(random,15,45)));
+        if(held(p,"ladder")>0||p.isClimbing())choices.add(dailyQuest(p,d,"climb","",DailyTasks.amount(random,6,16)));
         // Practical decoration, food preparation and lightweight exploration.
         recipe(choices,p,d,"stone_button",1,1,16,held(p,"stone"));
         recipe(choices,p,d,"stone_pressure_plate",2,1,8,held(p,"stone"));
@@ -446,10 +457,15 @@ public final class Progression {
         recipe(choices,p,d,"shears",2,1,2,held(p,"iron_ingot"));
         recipe(choices,p,d,"iron_bars",6,16,32,held(p,"iron_ingot"));
         recipe(choices,p,d,"chain",1,1,4,Math.min(held(p,"iron_ingot"),held(p,"iron_nugget")/2));
-        if(r.open.size()>=3)choices.add(dailyQuest(p,d,"chunks","",Math.min(r.open.size(),DailyTasks.amount(random,3,8))));
-        choices.add(dailyQuest(p,d,"walk","",DailyTasks.amount(random,100,260+tier*25)));
-        choices.add(dailyQuest(p,d,"sprint","",DailyTasks.amount(random,90,220+tier*20)));
-        if(choices.size()<3)choices.add(dailyQuest(p,d,"jump","",DailyTasks.amount(random,20,45)));
+        for(String t:List.of("oak_log","birch_log","spruce_log","dirt","sand","gravel","cobblestone")){
+            String source=t.equals("cobblestone")?"stone":t;
+            long availableCount=r.remaining("minecraft:"+source);
+            if(availableCount>=4&&canMine(p,block("minecraft:"+source)))choices.add(dailyQuest(p,d,"acquire","minecraft:"+t,DailyTasks.amount(random,2,(int)Math.min(8,availableCount))));
+        }
+        if(r.open.size()>=3)choices.add(dailyQuest(p,d,"chunks","",Math.min(r.open.size(),DailyTasks.amount(random,2,4))));
+        choices.add(dailyQuest(p,d,"walk","",DailyTasks.amount(random,45,145)));
+        choices.add(dailyQuest(p,d,"sprint","",DailyTasks.amount(random,35,120)));
+        if(choices.size()<3)choices.add(dailyQuest(p,d,"jump","",DailyTasks.amount(random,8,16)));
         return choices;
     }
     private List<Quest> generate(ServerPlayerEntity p,Player d){
@@ -459,7 +475,7 @@ public final class Progression {
         DailyTasks.remember(d.recentDailies,result);return result;
     }
     private void ensureQuests(ServerPlayerEntity p,Player d){
-        if(d.active==null&&d.main<Catalog.MAIN.size()){d.active=Catalog.main(d.main,config);baseline(p,d,d.active);dirty=true;}
+        if((d.active==null||DailyTasks.combat(d.active))&&d.main<Catalog.MAIN.size()){d.active=Catalog.main(d.main,config);baseline(p,d,d.active);dirty=true;}
         if(d.day<state.day||d.daily.size()!=3){
             d.daily=generate(p,d);d.day=state.day;dirty=true;
             notice(p,"daily","Новые ежедневные задания","",0);
@@ -485,9 +501,6 @@ public final class Progression {
             if(timber>=16)candidates.add(dailyQuest(p,d,"craft","minecraft:stick",DailyTasks.amount(random,20,Math.min(48,timber*2))*4));
             if(held(p,"stone")>=96)candidates.add(dailyQuest(p,d,"craft","minecraft:stone_bricks",DailyTasks.amount(random,16,24)*4));
             if(held(p,"iron_ingot")>=27)candidates.add(dailyQuest(p,d,"craft","minecraft:iron_nugget",DailyTasks.amount(random,12,27)*9));
-            Map<String,Integer> mobs=new HashMap<>();
-            for(var mob:p.getServerWorld().getEntitiesByClass(net.minecraft.entity.mob.HostileEntity.class,p.getBoundingBox().expand(48),m->m.isAlive()&&open(p.getServerWorld(),m.getBlockPos())))mobs.merge(Registries.ENTITY_TYPE.getId(mob.getType()).toString(),1,Integer::sum);
-            for(var e:mobs.entrySet())if(e.getValue()>=10)candidates.add(dailyQuest(p,d,"kill",e.getKey(),Math.min(24,e.getValue())));
             if(held(p,"fishing_rod")>0&&p.isTouchingWater())candidates.add(dailyQuest(p,d,"fish","",DailyTasks.amount(random,12,18)));
             // Building projects only where the player already has enough materials.
             for(String id:List.of("cobblestone","dirt","oak_planks","spruce_planks","cobbled_deepslate","stone_bricks"))
@@ -500,16 +513,16 @@ public final class Progression {
     private void dailyAvailability(ServerPlayerEntity p,Player d){
         for(int i=0;i<d.daily.size();i++){
             Quest old=d.daily.get(i);
-            if(old.complete||!old.kind.equals("sneakwalk"))continue;
+            if(old.complete||(!old.kind.equals("sneakwalk")&&!DailyTasks.combat(old)))continue;
             Set<String> used=new HashSet<>();for(Quest q:d.daily)used.add(DailyTasks.key(q));
             var available=dailyChoices(p,d).stream().filter(q->!used.contains(DailyTasks.key(q))).toList();
             var fresh=DailyTasks.select(available,d.recentDailies,random);
-            Quest replacement=fresh.isEmpty()?dailyQuest(p,d,"jump","",DailyTasks.amount(random,20,45)):fresh.getFirst();
+            Quest replacement=fresh.isEmpty()?dailyQuest(p,d,"jump","",DailyTasks.amount(random,8,16)):fresh.getFirst();
             d.daily.set(i,replacement);DailyTasks.remember(d.recentDailies,List.of(replacement));dirty=true;
         }
 
         Quest special=d.challenge;
-        if(special!=null&&!special.complete&&special.kind.equals("mine")&&state.worlds.getOrDefault(special.dimension,new Region()).remaining(special.target)<special.amount-special.progress){
+        if(special!=null&&!special.complete&&(DailyTasks.combat(special)||(special.kind.equals("mine")&&state.worlds.getOrDefault(special.dimension,new Region()).remaining(special.target)<special.amount-special.progress))){
             Quest replacement=new Quest("walk","",1000,special.xp,special.coins);baseline(p,d,replacement);d.challenge=replacement;dirty=true;
             notice(p,"daily","Задание дня заменено: ресурс исчерпан","",0);
         }
@@ -561,7 +574,7 @@ public final class Progression {
                 Player d=data(p);ensureQuests(p,d);ensureChallenge(p,d);
                 update(p,d,d.challenge);update(p,d,d.active);for(Quest q:d.daily)update(p,d,q);
                 check(p,d);if(tick%20==0)dailyAvailability(p,d);
-                if(tick%20==0){second(p,d);advancements(p,d);send(p);}
+                if(tick%20==0){resourceHints.update(p,d,region(p.getServerWorld()),tick);second(p,d);advancements(p,d);send(p);}
             }
         }
         if(tick%100==0)save();
@@ -571,12 +584,21 @@ public final class Progression {
         Player d=data(p);Region r=region(p.getServerWorld());
         Net.View v=new Net.View();v.dimension=id(p.getServerWorld());v.playerX=p.getBlockX()>>4;v.playerZ=p.getBlockZ()>>4;
         var a=d.profile;var story=state.story;v.profile=a;v.legacy=state.legacy;v.pending=r.pending.size();v.step=story.step;v.ending=story.ending;v.progress=story.progress;v.route=story.route;v.online=online().size();v.votes=story.tally(online());v.voted=story.votes.containsKey(p.getUuidAsString());
-        v.archive=story.archive;v.discovered=story.discovered;v.increment=config.chunkCostIncrement;v.cap=config.maxChunkCost;
+        v.archive=d.archive;v.discovered=story.discovered;v.increment=config.chunkCostIncrement;v.cap=config.maxChunkCost;
         v.markers=Sites.visible(r,8+(a.has(1)?1:0)+(a.has(5)?1:0)+(a.has(8)?2:0));
         for(String k:List.copyOf(v.markers.keySet())){
             int[] xy=coords(k);List<String> g=Sites.group(p.getServerWorld(),r,xy[0],xy[1]);
             if(g.size()>1)for(String part:g){v.footprints.put(part,g);v.markers.put(part,v.markers.get(k));}
         }
+        Set<String> below=new HashSet<>();
+        for(String k:v.markers.keySet()){
+            int[] xy=coords(k);ComplexPlan plan=ModularSites.known(r,xy[0],xy[1]);
+            if(plan!=null&&plan.underground)below.add(k);
+            else if(r.vanillaSites.containsKey(k)&&r.vanillaSites.get(k).matches(".*(ancient_city|stronghold|trial_chambers).*"))below.add(k);
+        }
+        v.underground=below;
+        ComplexPlan local=ModularSites.known(r,v.playerX,v.playerZ);
+        if(local!=null&&r.isOpen(v.playerX,v.playerZ))v.expedition=new Net.ExpeditionView(Campaign.SITE[local.type],local.signalName(),local.secretOpened,local.restored,ModularSites.repairs(local));
         if(story.step<50&&Campaign.task(story.step).kind().equals("site")){
             int t=Integer.parseInt(Campaign.task(story.step).target());
             Region origin=region(server.getOverworld());int[] offset=Sites.layout(origin)[t];
@@ -608,7 +630,7 @@ public final class Progression {
         ServerWorld overworld=server.getOverworld();
         v.daylightCycle=overworld.getGameRules().getBoolean(GameRules.DO_DAYLIGHT_CYCLE);
         v.ticksUntilDawn=Math.max(0,(state.day+1)*24000L-overworld.getTimeOfDay());
-        v.pinnedDailies=d.pinnedDailies;v.pinMain=d.pinMain;v.rollCost=a.spin(config.spinPrice());
+        v.pinnedDailies=d.pinnedDailies;v.pinMain=d.pinMain;v.pinStory=d.pinStory;v.rollCost=a.spin(config.spinPrice());
         v.prizePending=!d.prize.isEmpty();v.recallLeft=Math.max(0,300000-(System.currentTimeMillis()-a.lastRecall));v.siteCount=story.discovered.size();v.totalRolls=d.totalRolls;v.rollHistory=d.rollHistory;v.rarityWeights=a.weights(config.weights());
         ensureRewardPools();
         v.blockPools=blockRewardPools.stream().mapToInt(List::size).toArray();
@@ -738,7 +760,7 @@ public final class Progression {
     private void buyFood(ServerPlayerEntity p,int index){
         if(index<0||index>=Catalog.SHOP.size())return;
         Catalog.Offer offer=Catalog.SHOP.get(index);Player d=data(p);
-        if(d.level<offer.level()||d.coins<offer.price()||!p.isAlive())return;
+        if(d.level<Catalog.SHOP_LEVEL||d.level<offer.level()||d.coins<offer.price()||!p.isAlive())return;
         Item food=item(offer.item());if(food==Items.AIR)return;
         d.coins-=offer.price();give(p,food,offer.count());dirty=true;save();
         notice(p,"shop","Куплено: "+offer.count()+" шт.",offer.item(),0);
@@ -802,6 +824,7 @@ public final class Progression {
                 case "buy_food" -> buyFood(p,req.index);
                 case "admin_story" -> adminStory(p,req.index,req.amount);
                 case "pin_daily" -> {Player d=data(p);d.pinnedDailies=req.amount!=0?7:0;dirty=true;save();}
+                case "pin_story" -> {Player d=data(p);d.pinStory=req.amount!=0;dirty=true;save();}
                 case "pin_main" -> {Player d=data(p);d.pinMain=req.amount!=0;dirty=true;save();}
                 case "admin_coins" -> {if(p.hasPermissionLevel(2)&&req.amount>0){Player d=data(p);d.credit(Math.min(1000000,req.amount));dirty=true;save();notice(p,"quest","Баланс: "+d.coins+" монет","",0);}}
                 case "roll_block" -> roll(p,"block");
@@ -833,13 +856,15 @@ public final class Progression {
         grant(p,"signal",c.step>=25);grant(p,"finale",c.step>=50);
         grant(p,"scholar",skills>=20);grant(p,"mastery",skills>=60);
         grant(p,"legend",d.rollHistory.values().stream().anyMatch(r->r.rarity==3));
-        grant(p,"completion",Campaign.completion(d.main,c.step,c.archive.size(),c.discovered.size())>=100);
+        grant(p,"completion",Campaign.completion(d.main,c.step,d.archive.size(),c.discovered.size())>=100);
     }
+    private final ResourceHints resourceHints=new ResourceHints();
     private final Sites sites=new Sites();
     private final Map<UUID,Integer> catches=new HashMap<>();
     private List<String> online(){return server.getPlayerManager().getPlayerList().stream().filter(p->Unlocks.allowed(data(p).level,"story")).map(ServerPlayerEntity::getUuidAsString).toList();}
     private void syncStory(Player d){
         var a=d.profile;int s=state.story.step;
+        if(d.level<Unlocks.STORY)return;
         while(a.claimed<s){
             int n=++a.claimed;
             d.credit(30+n*2);d.awardXp(40+n*3,config);
@@ -856,7 +881,7 @@ public final class Progression {
         c.archive.add(c.step);c.step++;c.progress=0;c.votes.clear();dirty=true;
         for(ServerPlayerEntity p:server.getPlayerManager().getPlayerList()){
             syncStory(data(p));
-            give(p,Relics.items.get(99+c.step),1);
+            if(data(p).level>=Unlocks.STORY)give(p,Relics.items.get(99+c.step),1);
             notice(p,"main",c.step==50?"Финал: "+Campaign.END[c.ending]:"Запись "+c.step+" · +"+(c.step%5==0?2:1)+" очк. навыков","",2);
             send(p);
         }
@@ -885,7 +910,7 @@ public final class Progression {
                 int n=Math.min(s.getCount(),left);s.decrement(n);left-=n;c.progress+=n;dirty=true;
                 if(it==Items.WATER_BUCKET)give(p,Items.BUCKET,n);
             }
-            if(left==0)advance();else{notice(p,"quest","Сдано "+c.progress+" из "+t.count(),"",0);save();}
+            if(left==0)advance();else{notice(p,"quest","Внесено "+c.progress+" из "+t.count(),"",0);save();}
         }
     }
     private void purchase(ServerPlayerEntity p,Net.Request req){
@@ -969,7 +994,27 @@ public final class Progression {
             case 14->effect(p,JUMP_BOOST,100,2);
         }
     }
+    private void recordNote(ServerPlayerEntity p,Player d,int index){
+        if(index>=0&&index<50&&d.archive.add(index)){
+            dirty=true;notice(p,"quest","В архив добавлена запись №"+(index+1),"chunkprogression:file_"+index,0);
+        }
+    }
+    private void scanPersonalItems(ServerPlayerEntity p,Player d){
+        for(int i=0;i<p.getInventory().size();i++){
+            ItemStack stack=p.getInventory().getStack(i);if(stack.isEmpty())continue;
+            int index=Relics.items.indexOf(stack.getItem());
+            if(index>=100)recordNote(p,d,index-100);
+            int relic=Relics.collection.indexOf(stack.getItem());
+            if(relic>=0){
+                if(d.profile.expeditionRelics.add(relic)){
+                    dirty=true;notice(p,"main","Артефакт экспедиции добавлен в коллекцию",Relics.id("expedition_relic_"+relic).toString(),2);
+                }
+            }
+        }
+    }
     private void second(ServerPlayerEntity p,Player d){
+        scanPersonalItems(p,d);
+        expeditionTick(p,d);
         Campaign c=state.story;var a=d.profile;syncStory(d);
         var w=p.getServerWorld();Region r=region(w);String k=key(p.getBlockX()>>4,p.getBlockZ()>>4);
         Integer site=r.sites.get(k);
@@ -987,7 +1032,7 @@ public final class Progression {
             if(c.allStorySites())for(Player owner:state.players.values())if(!owner.profile.sitesPaid){owner.profile.sitesPaid=true;owner.profile.tokens+=5;}
             if(site==4||site==18||site==19)anomaly(p,site%15);
         }
-        if(d.level>=Unlocks.TERRITORY&&c.step<50){
+        if(d.level>=Unlocks.STORY&&c.step<50){
             var t=Campaign.task(c.step);
             if(t.kind().equals("site")&&c.discovered.contains(Integer.parseInt(t.target())))advance();
         }
@@ -1016,7 +1061,7 @@ public final class Progression {
     }
     private void mining(ServerPlayerEntity p,BlockState st){
         var a=data(p).profile;Campaign c=state.story;
-        if(data(p).level>=Unlocks.TERRITORY&&c.step<50&&Campaign.task(c.step).kind().equals("mine")&&(st.isOf(Blocks.STONE)||st.isOf(Blocks.DEEPSLATE)||st.isOf(Blocks.DIRT)||st.isOf(Blocks.GRASS_BLOCK)||st.isOf(Blocks.GRANITE)||st.isOf(Blocks.ANDESITE)||st.isOf(Blocks.DIORITE))&&++c.progress>=Campaign.task(c.step).count())advance();
+        if(data(p).level>=Unlocks.STORY&&c.step<50&&Campaign.task(c.step).kind().equals("mine")&&(st.isOf(Blocks.STONE)||st.isOf(Blocks.DEEPSLATE)||st.isOf(Blocks.DIRT)||st.isOf(Blocks.GRASS_BLOCK)||st.isOf(Blocks.GRANITE)||st.isOf(Blocks.ANDESITE)||st.isOf(Blocks.DIORITE))&&++c.progress>=Campaign.task(c.step).count())advance();
         if(a.has(32)&&st.isOf(Blocks.GRASS_BLOCK)&&random.nextInt(8)==0)give(p,Items.WHEAT_SEEDS,1);
         if(a.has(31)&&st.isOf(Blocks.STONE)&&random.nextInt(5)==0)give(p,Items.COAL,1);
         if(a.has(33)&&st.isIn(BlockTags.LOGS)&&random.nextInt(100)<35)give(p,st.getBlock().asItem(),1);
@@ -1035,7 +1080,7 @@ public final class Progression {
         a.lastRecall=now;p.teleport(w,at.getX()+.5,at.getY(),at.getZ()+.5,p.getYaw(),p.getPitch());dirty=true;save();
     }
     private void travel(ServerPlayerEntity p){
-        if(state.story.ending<0||data(p).level<Unlocks.TERRITORY)return;
+        if(state.story.ending<0||data(p).level<Unlocks.STORY)return;
         ServerWorld dest=server.getOverworld();
         if(!id(p.getServerWorld()).equals(Sites.RIFT)){
             dest=server.getWorld(net.minecraft.registry.RegistryKey.of(net.minecraft.registry.RegistryKeys.WORLD,Relics.id("echo")));
@@ -1054,9 +1099,97 @@ public final class Progression {
         }
         notice(p,"error","Площадка перехода занята","",0);
     }
+    private void consume(ServerPlayerEntity p,Item item,int count){
+        for(int i=0;i<p.getInventory().size()&&count>0;i++){
+            ItemStack stack=p.getInventory().getStack(i);
+            if(stack.isOf(item)){int n=Math.min(count,stack.getCount());stack.decrement(n);count-=n;}
+        }
+    }
+    public boolean interactExpedition(ServerPlayerEntity p,ServerWorld w,BlockPos pos){
+        Region r=region(w);ComplexPlan plan=ModularSites.known(r,pos.getX()>>4,pos.getZ()>>4);
+        if(plan==null||!r.open.keySet().containsAll(plan.cells())||p.isSpectator())return false;
+        if(pos.equals(ModularSites.clue(plan))&&w.getBlockState(pos).isOf(Relics.blocks.get(23))){
+            p.sendMessage(Text.literal("§dСигнальная панель: §f"+plan.clue()+" §7(лазурит, золото, аметист). Нажмите блоки в нужной последовательности."),false);
+            return true;
+        }
+        for(int i=0;i<3;i++)if(pos.equals(ModularSites.button(plan,i))&&w.getBlockState(pos).isOf(new Block[]{Blocks.LAPIS_BLOCK,Blocks.GOLD_BLOCK,Blocks.AMETHYST_BLOCK}[i])){
+            if(plan.secretOpened){p.sendMessage(Text.literal("Тайник уже открыт."),true);return true;}
+            boolean opened=plan.press(i);dirty=true;
+            if(opened){
+                BlockPos door=ModularSites.door(plan);
+                for(int y=0;y<=1;y++)if(w.getBlockState(door.up(y)).isOf(Relics.blocks.get(21)))Sites.set(w,door.up(y),Blocks.AIR);
+                BlockPos chest=ModularSites.treasure(plan);
+                if(w.getBlockState(chest).isAir())Sites.set(w,chest,Blocks.CHEST);
+                int relic=Math.floorMod((int)(plan.seed^(plan.seed>>>32))+plan.type,Relics.collection.size());
+                Item artifact=Relics.collection.get(relic);
+                if(w.getBlockEntity(chest) instanceof net.minecraft.block.entity.ChestBlockEntity box){
+                    box.setStack(13,new ItemStack(artifact));box.setStack(7,new ItemStack(Relics.items.get(100+Math.floorMod(plan.type*3+relic,50))));box.markDirty();
+                }else give(p,artifact,1);
+                Player d=data(p);d.credit(75);d.awardXp(120,config);
+                notice(p,"main","Секретный тайник открыт","",2);save();
+            }else p.sendMessage(Text.literal("Сигнал: "+plan.secretProgress+" / 3"),true);
+            return true;
+        }
+        if(pos.equals(ModularSites.terminal(plan))&&(w.getBlockState(pos).isOf(Relics.blocks.get(25))||w.getBlockState(pos).isOf(Relics.blocks.get(5)))){
+            if(plan.restored){p.sendMessage(Text.literal("Этот комплекс уже восстановлен."),true);return true;}
+            int iron=4+plan.width*2,copper=8+plan.depth*4;
+            if(inventory(p,Items.IRON_INGOT)<iron||inventory(p,Items.COPPER_INGOT)<copper){
+                p.sendMessage(Text.literal("§dВосстановление: §fвнесите "+ModularSites.repairs(plan)),false);return true;
+            }
+            consume(p,Items.IRON_INGOT,iron);consume(p,Items.COPPER_INGOT,copper);
+            plan.restored=true;ModularSites.restore(w,plan);
+            Player d=data(p);d.profile.restored++;d.credit(100+plan.cells().size()*40);d.awardXp(100+plan.cells().size()*30,config);d.profile.tokens++;
+            dirty=true;save();notice(p,"main","Комплекс восстановлен · +1 жетон","",2);send(p);return true;
+        }
+        return false;
+    }
+    public void scanAnomalies(ServerPlayerEntity p){
+        if(p.getItemCooldownManager().isCoolingDown(Relics.scanner))return;
+        Region r=region(p.getServerWorld());int x=p.getBlockX()>>4,z=p.getBlockZ()>>4;
+        ComplexPlan found=null;long nearest=Long.MAX_VALUE;
+        for(ComplexPlan plan:r.complexes.values()){
+            if(plan.restored&&plan.secretOpened)continue;
+            long dx=plan.x-x,dz=plan.z-z,distance=dx*dx+dz*dz;
+            if(distance<=144&&distance<nearest){nearest=distance;found=plan;}
+        }
+        if(found!=null){
+            String depth=found.underground?" · глубина около Y="+(Math.round(found.y/8f)*8):" · поверхность";
+            p.sendMessage(Text.literal("§dСканер: §fсигнал в чанке "+found.x+", "+found.z+depth+" · "+found.signalName()),false);
+        }else{
+            Set<String> names=Sites.visible(r,12).keySet();
+            String best=null;for(String k:names){if(r.visited.contains(k))continue;int[] a=coords(k);long dx=a[0]-x,dz=a[1]-z,dist=dx*dx+dz*dz;if(dist<=144&&dist<nearest){nearest=dist;best=k;}}
+            p.sendMessage(Text.literal(best==null?"§7Сигналов поблизости нет.":"§dСканер: §fсигнал в чанке "+best),false);
+        }
+        p.getItemCooldownManager().set(Relics.scanner,200);
+    }
+    private void expeditionTick(ServerPlayerEntity p,Player d){
+        Region r=region(p.getServerWorld());ComplexPlan plan=ModularSites.known(r,p.getBlockX()>>4,p.getBlockZ()>>4);
+        if(plan!=null&&Math.abs(p.getBlockY()-plan.y)<=7&&tick-expeditionEffects.getOrDefault(p.getUuid(),-1000L)>=400){
+            expeditionEffects.put(p.getUuid(),tick);
+            if(!plan.restored)switch(plan.signal){
+                case 0 -> {effect(p,SLOW_FALLING,180,0);effect(p,JUMP_BOOST,160,0);}
+                case 1 -> effect(p,DARKNESS,50,0);
+                case 2 -> effect(p,SLOWNESS,90,0);
+                case 3 -> {effect(p,GLOWING,120,0);effect(p,HASTE,120,0);}
+                case 4 -> effect(p,WEAKNESS,100,0);
+                default -> effect(p,REGENERATION,100,0);
+            }
+        }
+        // Artifacts work only while carried, collected duplicates do not stack.
+        for(int i=0;i<Relics.collection.size();i++)if(inventory(p,Relics.collection.get(i))>0)switch(i){
+            case 0 -> {if(p.isSprinting())effect(p,SPEED,45,0);}
+            case 1 -> {if(p.getY()<40)effect(p,HASTE,45,0);}
+            case 2 -> {if(p.getY()<40)effect(p,NIGHT_VISION,260,0);}
+            case 3 -> {if(p.isSubmergedInWater())effect(p,WATER_BREATHING,65,0);}
+            case 4 -> {if(p.fallDistance>2)effect(p,SLOW_FALLING,55,0);}
+            case 5 -> {if(p.isOnFire())effect(p,FIRE_RESISTANCE,65,0);}
+            case 6 -> effect(p,LUCK,65,0);
+            case 7 -> {if(p.getHealth()<=6&&tick%200==0)effect(p,REGENERATION,100,0);}
+        }
+    }
     public void activate(ServerPlayerEntity p,int i,ItemStack stack){
         if(p.getItemCooldownManager().isCoolingDown(stack.getItem()))return;
-        if(i>=100){p.sendMessage(Text.literal("§d№"+(i-99)+" §f"+Campaign.NOTES[i-100]),false);return;}
+        if(i>=100){recordNote(p,data(p),i-100);p.sendMessage(Text.literal("§d№"+(i-99)+" §f"+Campaign.NOTES[i-100]),false);return;}
         if(i>=35&&i<45){
             int n=i-35;
             if(!data(p).profile.tech.contains(n)){notice(p,"error","Сначала изучите устройство в архиве","",0);return;}

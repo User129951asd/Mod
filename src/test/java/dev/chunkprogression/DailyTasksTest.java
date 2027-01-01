@@ -41,9 +41,13 @@ class DailyTasksTest {
         for(String action:List.of("roll_item","roll_block","roll_mod","buy_roll")){
             assertFalse(Unlocks.allowed(4,action));assertTrue(Unlocks.allowed(5,action));
         }
-        for(String action:List.of("batch","contribute","contribute_full","story","travel","assemble","research")){
+        for(String action:List.of("batch","contribute","contribute_full","assemble","research")){
             assertFalse(Unlocks.allowed(9,action));assertTrue(Unlocks.allowed(10,action));
         }
+        assertFalse(Unlocks.allowed(2,"buy_food"));assertTrue(Unlocks.allowed(3,"buy_food"));
+        assertFalse(Unlocks.allowed(14,"story"));assertTrue(Unlocks.allowed(15,"story"));
+        assertFalse(Unlocks.allowed(14,"travel"));assertTrue(Unlocks.allowed(15,"travel"));
+        assertFalse(Unlocks.allowed(14,"pin_story"));assertTrue(Unlocks.allowed(15,"pin_story"));
         assertFalse(Unlocks.allowed(14,"skill"));assertTrue(Unlocks.allowed(15,"skill"));
         assertTrue(Unlocks.allowed(1,"sync"));assertTrue(Unlocks.allowed(1,"pin_main"));
     }

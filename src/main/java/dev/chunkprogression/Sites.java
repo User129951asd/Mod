@@ -11,7 +11,7 @@ import static dev.chunkprogression.Data.*;
 public final class Sites {
     public static boolean unstable(int x,int z){return (x!=0||z!=0)&&Math.floorMod(x*31+z*17,4)==0;}
     static final String RIFT="chunkprogression:echo";
-    static final int[] tiers={1,0,1,1,2,2,0,1,2,3,1,0,1,2,0,1,2,3,3,4,1,1,0,2,1,2,1,0,1,1,1,0,2,1,1,2,2,1,0,2,2,1,1,0,3,2,2,1};
+    static final int[] tiers={1,0,1,1,2,2,0,1,2,3,1,0,1,2,0,1,2,3,3,4,1,1,0,2,1,2,1,0,1,1,1,0,2,1,1,2,2,1,0,2,2,1,1,0,3,2,2,1,2,3,2,2,2,1,3,3};
     // Fixed expedition trail relative to spawn. The story terminals never repeat.
     static final int[][] oldRoute={{2,1},{1,1},{4,1},{3,1},{1,0},{4,2},{2,0},{-2,1},{-1,-2},{-2,2},{4,3},{3,3},{-2,-1},{0,3},{2,3},{-3,-3},{2,-2},{-3,2},{-3,1},{-3,0}};
     static final int[][] route={{7,4},{5,1},{13,6},{10,2},{1,0},{14,10},{3,3},{-11,-8},{-16,-1},{-5,17},{10,12},{6,15},{-7,-11},{-1,14},{2,11},{0,-16},{10,-12},{-10,14},{-13,9},{-17,5}};
@@ -72,7 +72,8 @@ public final class Sites {
         if(!Progression.id(w).equals("minecraft:overworld"))return List.of(key(x,z));
         List<String> original=footprint(r,x,z);
         if(original.size()>1)return original;
-        Ruins.Plan plan=Ruins.plan(w,r,x,z);
+        ComplexPlan complex=ModularSites.at(w,r,x,z);if(complex!=null)return complex.cells();
+        Ruins.Plan plan=ModularSites.legacyCandidate(w,r,x,z)?Ruins.plan(w,r,x,z):null;
         return plan==null?original:plan.cells();
     }
     static int planned(Region r,int x,int z){
@@ -89,7 +90,8 @@ public final class Sites {
             int[] first=coords(footprint(r,x,z).getFirst());
             int t=planned(r,first[0],first[1]);if(t>=0)return t;
             int extra=optional(r,x,z);if(extra>=0)return r.ruinPlans.computeIfAbsent("old:"+key(x,z),k->Ruins.land(w,List.of(key(x,z)))?extra:-1);
-            Ruins.Plan ruin=Ruins.plan(w,r,x,z);if(ruin!=null)return ruin.type();
+            ComplexPlan complex=ModularSites.at(w,r,x,z);if(complex!=null)return complex.type;
+            Ruins.Plan ruin=ModularSites.legacyCandidate(w,r,x,z)?Ruins.plan(w,r,x,z):null;if(ruin!=null)return ruin.type();
             if(!r.compactLayout&&Math.max(Math.abs(dx),Math.abs(dz))<=18)return -1;
             if(Math.abs(dx)<=4&&Math.abs(dz)<=4)return -1;
         }
@@ -306,6 +308,7 @@ public final class Sites {
             }
         }
         if(t<0||r.sites.containsKey(k))return;
+        ComplexPlan complex=ModularSites.known(r,x,z);if(complex!=null){ModularSites.build(w,r,complex,x,z);return;}
         int bx=x*16+8,bz=z*16+8;
         int y=Math.max(w.getBottomY()+6,Math.min(w.getTopY()-17,w.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES,bx,bz)));
         if(t>=28){

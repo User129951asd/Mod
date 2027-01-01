@@ -42,6 +42,7 @@ public final class ChunkProgression implements ModInitializer {
             if(engine!=null&&world instanceof ServerWorld sw&&
                 (!engine.open(sw,hit.getBlockPos())||
                 (player.getStackInHand(hand).getItem() instanceof net.minecraft.item.BlockItem&&!engine.open(sw,hit.getBlockPos().offset(hit.getSide())))))return ActionResult.FAIL;
+            if(engine!=null&&player instanceof ServerPlayerEntity sp&&world instanceof ServerWorld sw&&engine.interactExpedition(sp,sw,hit.getBlockPos()))return ActionResult.SUCCESS;
             return ActionResult.PASS;
         });
         AttackEntityCallback.EVENT.register((player,world,hand,entity,hit)->{

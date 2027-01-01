@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Persistent server state; serialized without Minecraft runtime objects. */
 public final class Data {
-    public int version = 8;
+    public int version = 9;
     public boolean legacy;
     public Campaign story=new Campaign();
     public long day = Long.MIN_VALUE;
@@ -54,7 +54,8 @@ public final class Data {
         public int level=1, xp=0, rolls=1, main=0;
         public long coins=0, sneakCount=0;
         public int pinnedDailies=0;
-        public boolean pinMain=false;
+        public boolean pinMain=false,pinStory=false;
+        public Set<Integer> archive=new TreeSet<>();
         public long totalRolls=0;
         public Map<String,RollRecord> rollHistory=new LinkedHashMap<>();
         public Quest active, challenge;
@@ -119,7 +120,8 @@ public final class Data {
     }
     public static final class Quest {
         public Set<String> seen=new HashSet<>();
-        public String kind="", target="", dimension="";
+        public String kind="", target="", dimension="",hint="";
+        public int difficulty=0;
         public int amount, progress, xp, coins;
         public long base=-1;
         public boolean complete;
@@ -142,6 +144,9 @@ public final class Data {
         public long reservedPrice;
         public Map<String,Integer> markers=new HashMap<>(), sites=new HashMap<>();
         public Map<String,Integer> ruinPlans=new HashMap<>();
+        public Map<String,ComplexPlan> complexes=new HashMap<>();
+        public Map<String,String> complexCells=new HashMap<>();
+        public Set<String> rejectedComplexes=new HashSet<>();
         public Map<String,String> biomes=new HashMap<>();
         public Map<String,String> vanillaSites=new HashMap<>();
         public Set<String> surveyed=new HashSet<>(), visited=new HashSet<>();

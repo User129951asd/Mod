@@ -79,8 +79,8 @@ public final class ProgressionClient implements ClientModInitializer {
                 Map<String,LongSet> immutable=Map.copyOf(copy);boolean changed=!opened.equals(immutable);
                 if(view!=null){
                     int old=view.level;
-                    for(int threshold:new int[]{5,10,15})if(old<threshold&&v.level>=threshold){
-                        String unlocked=threshold==5?"Крутки":threshold==10?"Территория, сюжет и архив":"Навыки";
+                    for(int threshold:new int[]{3,5,10,15})if(old<threshold&&v.level>=threshold){
+                        String unlocked=threshold==3?"Магазин":threshold==5?"Крутки":threshold==10?"Территория и архив":"Сюжет и навыки";
                         queue.addLast(new Net.Message("unlock","Открыто: "+unlocked,"",0));
                     }
                 }
@@ -209,6 +209,17 @@ public final class ProgressionClient implements ClientModInitializer {
         return String.format(Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
     }
     public static String label(Data.Quest q){
+        String label=baseLabel(q);return q!=null&&q.hint!=null&&!q.hint.isEmpty()?label+" ("+q.hint+")":label;
+    }
+    public static String storyGoal(dev.chunkprogression.Campaign.Task task){
+        return switch(task.kind()){
+            case "site"->"Исследуйте: "+dev.chunkprogression.Campaign.SITE[Integer.parseInt(task.target())];
+            case "mine"->"Добудьте "+task.count()+" блоков камня, земли или сланца";
+            case "vote"->"Примите совместное решение";
+            default->"Внесите: "+itemName("minecraft:"+task.target())+" ×"+task.count();
+        };
+    }
+    public static String baseLabel(Data.Quest q){
         if(q==null)return "";
         return switch(q.kind){
             case "chunks" -> "Посетить разные чанки: "+q.amount;
@@ -274,6 +285,12 @@ public final class ProgressionClient implements ClientModInitializer {
             pinnedBottom=pinnedGroup(ctx,c,"Ежедневное",daily,px,pinnedBottom,pw,ClientStyle.menu().accent());
             if(v.pinnedDailies!=0&&v.challenge!=null&&!v.challenge.complete)pinnedBottom=pinnedGroup(ctx,c,"Задание дня",List.of(v.challenge),px,pinnedBottom,pw,0xffe6c384);
             if(v.pinMain&&v.active!=null&&!v.active.complete)pinnedBottom=pinnedGroup(ctx,c,"Главное",List.of(v.active),px,pinnedBottom,pw,0xfff0bb6d);
+            if(v.pinStory&&v.level>=dev.chunkprogression.Unlocks.STORY&&v.step<50){
+                var t=dev.chunkprogression.Campaign.task(v.step);
+                Data.Quest story=new Data.Quest("story",storyGoal(t),t.kind().equals("vote")?Math.max(1,v.online/2+1):t.count(),0,0);
+                story.progress=t.kind().equals("vote")?Arrays.stream(v.votes).max().orElse(0):t.kind().equals("site")&&v.discovered.contains(Integer.parseInt(t.target()))?1:v.progress;
+                pinnedBottom=pinnedGroup(ctx,c,"Сюжет",List.of(story),px,pinnedBottom,pw,0xffd1a4ff);
+            }
         }
         for(int slot=0;slot<popups.size();slot++){
             Net.Message toast=popups.get(slot).message();long toastAt=popups.get(slot).start();

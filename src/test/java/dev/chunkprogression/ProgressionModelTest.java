@@ -78,6 +78,6 @@ class ProgressionModelTest {
         assertEquals(new Catalog.Spec("jump","",20),Catalog.MAIN.get(1));
         assertEquals(new Catalog.Spec("sneak","",20),Catalog.MAIN.get(2));
         assertTrue(Catalog.MAIN.subList(3,100).stream().noneMatch(q->java.util.Set.of("walk","jump","sprint","sneak").contains(q.kind())));
-        assertTrue(Catalog.SHOP.stream().allMatch(o->o.level()>=1&&o.department().equals("Еда")&&o.price()>0));
+        assertTrue(Catalog.SHOP.stream().allMatch(o->o.level()>=3&&java.util.Set.of("Еда","Ферма").contains(o.department())&&o.price()>0));
     }
 }
