@@ -29,7 +29,7 @@ public final class Veil {
         cracks.add(new Crack(x,y,z,xAxis,minus?-1:1,now,variant++%10));
         if(now-lastImpact>450_000_000L){
             lastImpact=now;
-            MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(net.minecraft.sound.SoundEvents.BLOCK_GLASS_HIT,.60f+(variant%4)*.06f,.12f));
+            MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(net.minecraft.sound.SoundEvents.BLOCK_BEACON_DEACTIVATE,1.52f+(variant%4)*.06f,.12f));
         }
     }
     public static void punch(){

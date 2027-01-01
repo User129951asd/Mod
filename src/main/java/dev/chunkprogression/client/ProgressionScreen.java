@@ -47,7 +47,7 @@ public final class ProgressionScreen extends Screen {
     private final Map<String,Long> press=new HashMap<>();
     private final Map<String,TextFieldWidget> adminFields=new LinkedHashMap<>();
     private TextFieldWidget focusedField;
-    private boolean adminVisible,adminPage,boxDrag; private int dailyPage;
+    private boolean guide; private boolean adminVisible,adminPage,boxDrag; private int dailyPage;
     private double scale=1,ox,oy;
     private int mapX,mapY,mapW,mapH,sliderX,sliderY,sliderW,sliderMax;
     private boolean mapEnabled,mapDrag,sliderDrag,scrollDrag;
@@ -161,12 +161,12 @@ public final class ProgressionScreen extends Screen {
             if(active||allowed)c.fill(14,yy+4,16,yy+16,active?ACCENT:theme.edge());
             text(c,TABS[tab],22,yy+6,!allowed?LOCKED:active||hot?TEXT:MUTED,allowed?L-39:L-72);
             if(!allowed)text(c,"ур."+TAB_LEVEL[tab],L-44,yy+6,LOCKED,33);
-            if(allowed&&parent==null)hits.add(new Hit("tab"+tab,14,yy,L-26,17,()->{m.tab=tab;m.changelog=false;m.settings=false;tabAt=System.nanoTime();}));
+            if(allowed&&parent==null)hits.add(new Hit("tab"+tab,14,yy,L-26,17,()->{guide=false;m.tab=tab;m.changelog=false;m.settings=false;tabAt=System.nanoTime();}));
         }
-        button(c,"settings","Настройки",14,H-50,L-26,17,mx,my,true,m.settings,()->{m.settings=!m.settings;m.changelog=false;tabAt=System.nanoTime();});
-        button(c,"changes","Ченджлог",14,H-29,L-26,17,mx,my,true,m.changelog,()->{m.changelog=!m.changelog;m.settings=false;tabAt=System.nanoTime();});
+        button(c,"settings","Настройки",14,H-50,L-26,17,mx,my,true,m.settings,()->{guide=false;m.settings=!m.settings;m.changelog=false;tabAt=System.nanoTime();});
+        button(c,"changes","Ченджлог",14,H-29,L-26,17,mx,my,true,m.changelog,()->{guide=false;m.changelog=!m.changelog;m.settings=false;tabAt=System.nanoTime();});
         }else c.disableScissor();
-        if(m.settings)settings(c,mx,my);
+        if(guide&&parent==null)workshopGuide(c,mx,my);else if(m.settings)settings(c,mx,my);
         else if(v==null)text(c,"Ожидание данных сервера...",L+9,T+14,MUTED,CW-18);
         else if(m.changelog)changelog(c,mx,my);
         else switch(m.tab){
@@ -194,10 +194,16 @@ public final class ProgressionScreen extends Screen {
         if(!ClientStyle.animations()||w<=0||h<=0)return;
         double t=(now%60000000000L)/1e9;
         for(int i=0;i<42;i++){
-            int x=Math.floorMod(i*137+61,w),y=Math.floorMod(i*73+19,h);
+            int x=Math.floorMod(i*137+61+(int)(t*w/60),w),y=Math.floorMod(i*73+19,h);
             int alpha=(int)(25+20*(1+Math.sin(t*Math.PI/10+i*1.7)));
             c.fill(x,y,x+(i%7==0?2:1),y+1,(alpha<<24)|(color&0xffffff));
         }
+    }
+    private void workshopGuide(DrawContext c,int mx,int my){
+        heading(c,"Мастерская","Соберите вертикальную колонну из трёх блоков");
+        String[] lines={"1. Снизу печь для угля или медный блок для солнца.","2. В середине бочка. Сверху рабочий блок из списка.","3. ПКМ красным факелом по бочке: запуск и показания.","4. В бочку: сырьё в ячейку 1, уголь в 2, выход с 3.","Точило · сырое железо или золото → 12 кусочков за 12 Э","Булыжник → гравий (2 Э), гравий → кремень (4 Э)","Наковальня · 9 кусочков → слиток (3 Э), 8 угля → блок (8 Э)","Аметист · 4 осколка аметиста → осколок эха (60 Э)","4 гнилой плоти → кожа (16 Э), 4 песка → кварц (12 Э)","Уголь даёт 60 Э. Солнце даёт 2 Э за 2 с под открытым небом.","Сигнал на бочку ставит станок на паузу. Shift + ПКМ","красным факелом отключает станок и сбрасывает заряд."};
+        for(int i=0;i<lines.length;i++)text(c,lines[i],L+11,56+i*17,i>=4&&i<=8?GREEN:TEXT,CW-23);
+        button(c,"returnGuide","Назад",L+10,270,CW-20,21,mx,my,true,false,()->guide=false);
     }
     private void settings(DrawContext c,int mx,int my){
         int x=L+10,w=CW-20,bw=173;
@@ -211,7 +217,8 @@ public final class ProgressionScreen extends Screen {
             card(c,x,y,w,25,theme.edge());text(c,labels[i],x+8,y+9,TEXT,w-bw-16);
             button(c,"setting"+i,values[i]+"  ›",x+w-bw-4,y+2,bw,21,mx,my,true,false,actions[i]);
         }
-        button(c,"resetStyle","Вернуть оформление по умолчанию",x,272,w,23,mx,my,true,false,ClientStyle::reset);
+        if(parent==null)button(c,"guide","Справочник мастерской",x,259,w,17,mx,my,true,false,()->guide=true);
+        button(c,"resetStyle","Вернуть оформление по умолчанию",x,278,w,20,mx,my,true,false,ClientStyle::reset);
     }
     private void profile(DrawContext c,Net.View v){
         card(c,14,14,L-26,63,ACCENT);
@@ -819,7 +826,7 @@ public final class ProgressionScreen extends Screen {
             else paragraph(c,task.kind().equals("site")?v.bearing:"Подойдут также дёрн, гранит, диорит и андезит. Поставленные блоки не считаются.",x+8,yy+35,w-16,MUTED);
         }
     }
-    private static final String[] ICONS=("bread compass spyglass recovery_compass ender_pearl cartography_table experience_bottle torch ender_eye lodestone "+
+    private static final String[] ICONS=("map compass spyglass golden_pickaxe daylight_detector cartography_table experience_bottle torch ender_eye lodestone "+
         "copper_ingot golden_apple emerald experience_bottle gold_block emerald_block enchanting_table nether_star diamond clock "+
         "turtle_helmet lantern leather_boots magma_cream rabbit_foot feather glistering_melon_slice bread shield netherite_sword "+
         "iron_pickaxe coal wheat oak_sapling flint raw_iron quartz diamond_pickaxe fishing_rod diamond "+

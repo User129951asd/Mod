@@ -173,9 +173,18 @@ public final class Progression {
             throw failure;
         }
     }
+    boolean engineer(ServerPlayerEntity p){return data(p).profile.has(4);}
+    public boolean workshop(ServerPlayerEntity p,ServerWorld w,BlockPos pos){
+        Region r=region(w);if(p.isSpectator()||!r.isOpen(pos.getX()>>4,pos.getZ()>>4)||!w.getBlockState(pos).isOf(Blocks.BARREL)||!p.getMainHandStack().isOf(Items.REDSTONE_TORCH))return false;
+        long k=pos.asLong();if(p.isSneaking()){r.workshops.remove(k);dirty=true;p.sendMessage(Text.literal("Станок отключён"),true);return true;}
+        if(!Workshop.head(w.getBlockState(pos.up()).getBlock()))return false;
+        var machine=r.workshops.computeIfAbsent(k,unused->new Workshop.Machine());dirty=true;
+        p.sendMessage(Text.literal(machine.status+" · "+machine.energy+"/120 Э · циклов "+machine.cycles),true);return true;
+    }
     public void blockChanged(ServerWorld w,BlockPos pos,BlockState old,BlockState updated){
         if(old==null||old.getBlock()==updated.getBlock())return;
         Region r=state.worlds.get(id(w));if(r==null)return;
+        if(old.isOf(Blocks.BARREL)&&r.workshops.remove(pos.asLong())!=null)dirty=true;
         NaturalChunk n=r.open.get(key(pos.getX()>>4,pos.getZ()>>4));
         boolean natural=n!=null&&n.remove(pos.getX(),pos.getY(),pos.getZ());
         String blockId=Registries.BLOCK.getId(old.getBlock()).toString();
@@ -565,6 +574,7 @@ public final class Progression {
     }
     public void tick(){
         tick++;if(tick%3==0)for(ServerWorld world:server.getWorlds())processBatch(world);
+        if(tick%40==0)for(ServerWorld world:server.getWorlds()){Region region=region(world);for(var e:region.workshops.entrySet()){var machine=e.getValue();machine.status=Workshop.run(world,BlockPos.fromLong(e.getKey()),region,machine);dirty=true;}}
         if(!sites.queue.isEmpty()){sites.survey();dirty=true;}
         long day=Math.floorDiv(server.getOverworld().getTimeOfDay(),24000L);
         if(day>state.day){state.day=day;dirty=true;}
@@ -694,7 +704,7 @@ public final class Progression {
     private void buyRoll(ServerPlayerEntity p){
         Player d=data(p);
         int price=d.profile.spin(config.spinPrice());if(d.coins<price||d.rolls>=1000000){notice(p,"error","Недостаточно монет для крутки","",0);return;}
-        d.coins-=price;d.rolls++;dirty=true;notice(p,"shop","Крутка куплена за "+price+" монет","",0);save();
+        d.coins-=price;d.rolls++;dirty=true;notice(p,"roll_purchase","Крутка куплена за "+price+" монет","",0);save();
     }
     private void roll(ServerPlayerEntity p,String category){
         Player d=data(p);if(d.rolls<=0){notice(p,"error","Нет доступных круток","",0);return;}
@@ -832,7 +842,6 @@ public final class Progression {
                 case "roll_block" -> roll(p,"block");
                 case "roll_item" -> roll(p,"item");
                 case "roll_mod" -> {notice(p,"error","Используйте обычные контейнеры","",0);return;}
-                case "recall" -> recall(p);
                 case "admin_xp" -> adminXp(p,req.amount);
                 case "admin_daily" -> refresh(p);
                 case "admin_points","admin_skills","admin_archive","admin_count" -> {
@@ -887,7 +896,7 @@ public final class Progression {
             int n=++a.claimed;
             d.credit(30+n*2);d.awardXp(40+n*3,config);
             if(n%5==0){
-                a.tokens+=1+(n>=40?2:0)+(a.has(3)?1:0);
+                a.tokens+=1+(n>=40?2:0);
                 d.credit((a.has(14)?100:0)+(a.has(18)?220:0));
             }
         }
@@ -1031,7 +1040,7 @@ public final class Progression {
         }
     }
     private void second(ServerPlayerEntity p,Player d){
-        if(region(p.getServerWorld()).isOpen(p.getBlockX()>>4,p.getBlockZ()>>4))switch(Territory.trait(p.getServerWorld().getSeed(),p.getBlockX()>>4,p.getBlockZ()>>4)){case 1->{effect(p,JUMP_BOOST,42,1);effect(p,SLOW_FALLING,42,0);}case 2->effect(p,HASTE,42,0);case 3->effect(p,SPEED,42,0);case 4->effect(p,WATER_BREATHING,42,0);}
+        if(region(p.getServerWorld()).isOpen(p.getBlockX()>>4,p.getBlockZ()>>4))switch(Territory.trait(p.getServerWorld().getSeed(),p.getBlockX()>>4,p.getBlockZ()>>4)){case 1->{effect(p,JUMP_BOOST,42,1);effect(p,SLOW_FALLING,42,0);}case 2->effect(p,HASTE,42,d.profile.has(3)?1:0);case 3->effect(p,SPEED,42,0);case 4->effect(p,WATER_BREATHING,42,0);}
         scanPersonalItems(p,d);
         expeditionTick(p,d);
         Campaign c=state.story;var a=d.profile;syncStory(d);

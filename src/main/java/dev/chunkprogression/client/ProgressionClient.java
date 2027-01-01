@@ -52,6 +52,12 @@ public final class ProgressionClient implements ClientModInitializer {
     @Override public void onInitializeClient(){
         ClientStyle.load();
         net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client,screen,width,height)->{
+            if(screen instanceof net.minecraft.client.gui.screen.TitleScreen&&ClientStyle.vanillaMenus()){
+                for(var button:net.fabricmc.fabric.api.client.screen.v1.Screens.getButtons(screen)){
+                    String label=button.getMessage().getString();
+                    if(button.getWidth()<=20||label.contains("Realms")||label.contains("Mojang")||button.getY()>=height-14)button.visible=false;
+                }
+            }
             if(screen instanceof net.minecraft.client.gui.screen.option.OptionsScreen){
                 int w=width>=410?132:90;
                 net.fabricmc.fabric.api.client.screen.v1.Screens.getButtons(screen).add(
@@ -105,8 +111,8 @@ public final class ProgressionClient implements ClientModInitializer {
             long now=System.currentTimeMillis();
             popups.removeIf(t->now-t.start()>3400);
             if(popups.size()<5&&!queue.isEmpty()){
-                while(popups.size()<5&&!queue.isEmpty())popups.add(new Popup(queue.removeFirst(),now));
-                click();
+                boolean audible=false;while(popups.size()<5&&!queue.isEmpty()){var msg=queue.removeFirst();audible|=!msg.type().equals("roll_purchase");popups.add(new Popup(msg,now));}
+                if(audible)click();
             }
             if(roll!=null&&!rollPlayed&&now-rollAt>=ROLL_DURATION){rollPlayed=true;if(ClientPlayNetworking.canSend(Net.Action.ID))ClientPlayNetworking.send(new Net.Action("finish_roll"));chime(1.1f+.16f*roll.rarity(),.32f);}
         });
@@ -123,7 +129,7 @@ public final class ProgressionClient implements ClientModInitializer {
     public static void request(Net.Request request){
         if(ClientPlayNetworking.canSend(Net.Action.ID))ClientPlayNetworking.send(new Net.Action(GSON.toJson(request)));
     }
-    public static void click(){MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(SoundEvents.UI_BUTTON_CLICK.value(),1.12F,0.22F));}
+    public static void click(){MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_AMETHYST_BLOCK_HIT,1.55F,0.13F));}
     private static void chime(float pitch,float volume){
         MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP,pitch,volume));
     }

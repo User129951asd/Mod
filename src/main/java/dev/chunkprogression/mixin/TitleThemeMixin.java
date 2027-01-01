@@ -17,6 +17,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class TitleThemeMixin extends Screen {
     private static final Identifier CP_SKY=Identifier.of("chunkprogression","textures/gui/nebula.png");
     protected TitleThemeMixin(Text title){super(title);}
+    @Redirect(method="render",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/DrawContext;drawTextWithShadow(Lnet/minecraft/client/font/TextRenderer;Ljava/lang/String;III)I"))
+    private int progression$version(DrawContext ctx,TextRenderer font,String label,int x,int y,int color){return ClientStyle.vanillaMenus()?0:ctx.drawTextWithShadow(font,label,x,y,color);}
     @Inject(method="renderPanoramaBackground",at=@At("HEAD"),cancellable=true)
     private void progression$sky(DrawContext c,float delta,CallbackInfo ci){
         if(!ClientStyle.vanillaMenus())return;
@@ -31,7 +33,6 @@ abstract class TitleThemeMixin extends Screen {
         float scale=Math.min(2.6f,(w-24f)/Math.max(1,textRenderer.getWidth("CHUNK PROGRESSION")));
         c.getMatrices().scale(scale,scale,1);
         c.drawCenteredTextWithShadow(textRenderer,"CHUNK PROGRESSION",0,0,(a<<24)|0xe9dcff);c.getMatrices().pop();
-        c.drawCenteredTextWithShadow(textRenderer,"M I N E C R A F T",w/2,cy+25,(a<<24)|0xa99ac7);
     }
     @Redirect(method="render",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screen/SplashTextRenderer;render(Lnet/minecraft/client/gui/DrawContext;ILnet/minecraft/client/font/TextRenderer;I)V"))
     private void progression$quietSplash(SplashTextRenderer splash,DrawContext c,int w,TextRenderer font,int alpha){if(!ClientStyle.vanillaMenus())splash.render(c,w,font,alpha);}

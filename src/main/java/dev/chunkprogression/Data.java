@@ -134,6 +134,7 @@ public final class Data {
     }
 
     public static final class Region implements Boundary.Grid {
+        public Map<Long,Workshop.Machine> workshops=new HashMap<>();
         public Map<String, NaturalChunk> open = new LinkedHashMap<>();
         public Map<String, Long> totals = new HashMap<>();
         public Map<String, Funding> funds = new HashMap<>();

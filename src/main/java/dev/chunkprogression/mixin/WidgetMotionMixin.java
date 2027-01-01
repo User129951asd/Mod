@@ -14,6 +14,10 @@ abstract class WidgetMotionMixin {
     @Unique private long cp$pressed,cp$last;
     @Unique private float cp$hover;
     @Unique private boolean cp$pushed;
+    @Inject(method="playDownSound",at=@At("HEAD"),cancellable=true)
+    private void cp$soft(net.minecraft.client.sound.SoundManager sounds,CallbackInfo ci){
+        if(ClientStyle.vanillaMenus()&&net.minecraft.client.MinecraftClient.getInstance().currentScreen instanceof net.minecraft.client.gui.screen.TitleScreen){dev.chunkprogression.client.ProgressionClient.click();ci.cancel();}
+    }
     @Inject(method="mouseClicked",at=@At("RETURN"))
     private void progression$click(double x,double y,int button,CallbackInfoReturnable<Boolean> ci){
         if(ci.getReturnValueZ())cp$pressed=System.nanoTime();
