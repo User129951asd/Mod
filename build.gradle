@@ -4,7 +4,7 @@ plugins {
     id 'fabric-loom' version '1.7.4'
     id 'maven-publish'
 }
-version = '1.0.0-alpha.4'
+version = '1.0.0-alpha.5'
 group = 'dev.chunkprogression'
 base { archivesName = 'chunk-progression' }
 repositories { mavenCentral() }
@@ -117,4 +117,53 @@ tasks.register('generateArchiveArt') {
 processResources {
     dependsOn tasks.named('generateArchiveArt')
     from archiveDir
+}
+
+// The workshop atlas is generated from the same stable IDs as the catalogue.
+tasks.named('generateArchiveArt') {
+    doLast {
+        def root = archiveDir.get().asFile
+        def writeJson={String path, value->
+            def f=new File(root,path);f.parentFile.mkdirs();f.text=groovy.json.JsonOutput.toJson(value)
+        }
+        def ns='assets/chunkprogression'
+        for(int n=0;n<63;n++){
+            boolean ore=n>=60
+            String id=ore?"seam_${n-60}":"part_${n}"
+            def img=new java.awt.image.BufferedImage(16,16,2)
+            def rng=new Random(15913L*n+17)
+            def tint=java.awt.Color.getHSBColor((float)((n*0.173)%1),0.52f,0.96f)
+            def g=img.createGraphics()
+            if(ore){
+                for(int x=0;x<16;x++)for(int y=0;y<16;y++){
+                    int v=70+rng.nextInt(48)
+                    g.color=new java.awt.Color(v,v,v+4);g.fillRect(x,y,1,1)
+                }
+                for(int a=0;a<7;a++){
+                    int x=rng.nextInt(14),y=rng.nextInt(14)
+                    g.color=tint.darker();g.fillRect(x,y,3,3);g.color=tint;g.fillRect(x,y,2,2)
+                }
+            }else{
+                g.color=tint.darker().darker()
+                if(n%3==0)g.fillOval(1,1,14,14)
+                else g.fillRoundRect(1,2,14,12,4,4)
+                g.color=tint
+                if(n%3==0)g.drawOval(2,2,11,11)
+                else g.drawRect(2,3,11,9)
+                for(int a=0;a<4;a++){int y=5+a*2;g.fillRect(4,y,2+rng.nextInt(7),1)}
+                g.color=java.awt.Color.WHITE;g.fillRect(4,4,3,1)
+            }
+            g.dispose()
+            def asset=ore?'block':'item'
+            def out=new File(root,"${ns}/textures/${asset}/${id}.png");out.parentFile.mkdirs()
+            javax.imageio.ImageIO.write(img,'png',out)
+            if(ore){
+                writeJson("${ns}/blockstates/${id}.json",[variants:['':[model:"chunkprogression:block/${id}"]]])
+                writeJson("${ns}/models/block/${id}.json",[parent:'minecraft:block/cube_all',textures:[all:"chunkprogression:block/${id}"]])
+                writeJson("${ns}/models/item/${id}.json",[parent:"chunkprogression:block/${id}"])
+                writeJson("data/chunkprogression/loot_table/blocks/${id}.json",[type:'minecraft:block',pools:[[rolls:1,entries:[[type:'minecraft:item',name:"chunkprogression:${id}"]]]]])
+            }else writeJson("${ns}/models/item/${id}.json",[parent:'minecraft:item/generated',textures:[layer0:"chunkprogression:item/${id}"]])
+        }
+        for(String path in ['mineable/pickaxe','needs_stone_tool'])writeJson("data/minecraft/tags/block/${path}.json",[replace:false,values:(0..2).collect{"chunkprogression:seam_${it}"}])
+    }
 }

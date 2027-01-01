@@ -41,6 +41,9 @@ public final class Net {
         public int[] rarityWeights={780,180,35,5},blockPools={0,0,0,0},itemPools={0,0,0,0},modPools={0,0,0,0},modBlockPools={0,0,0,0},modItemPools={0,0,0,0};
         public Map<String,Data.RollRecord> rollHistory=Map.of();
         public boolean admin,teamMode,radar;
+        public int contract;public boolean fulfilled;public long production;public int machines,energy,faults;
+        public Set<Integer> technology=Set.of(); public Set<String> products=Set.of();
+        public String event="";
         public Map<String,List<String>> footprints=new HashMap<>();public String bearing="";public int pending;public boolean legacy;public Campaign.Profile profile; public int step,ending,progress,online,votes[],route[];public boolean voted;
         public Map<String,Integer> markers,sites;
         public Set<String> underground=Set.of();

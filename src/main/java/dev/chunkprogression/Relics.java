@@ -61,6 +61,7 @@ public final class Relics {
         }
     }
     public static void init(){
+        Industry.init();
         for(int i=0;i<150;i++){
             Item.Settings s=new Item.Settings();
             Identifier k=id(name(i));Item result;
@@ -85,6 +86,6 @@ public final class Relics {
         scanner=Registry.register(Registries.ITEM,id("anomaly_scanner"),new Scanner(new Item.Settings().maxCount(1).rarity(Rarity.UNCOMMON)));
         Registry.register(Registries.ITEM_GROUP,id("relics"),net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup.builder()
             .displayName(Text.literal("Chunk Progression")).icon(()->new ItemStack(items.get(15)))
-            .entries((context,entries)->{items.forEach(entries::add);collection.forEach(entries::add);entries.add(scanner);}).build());
+            .entries((context,entries)->{items.forEach(entries::add);collection.forEach(entries::add);entries.add(scanner);Industry.parts.forEach(entries::add);Industry.ores.forEach(entries::add);}).build());
     }
 }

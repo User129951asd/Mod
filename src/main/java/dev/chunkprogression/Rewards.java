@@ -13,7 +13,7 @@ public final class Rewards {
     public static boolean eligible(Item i,String category){
         Identifier id=Registries.ITEM.getId(i);
         return i!=Items.AIR&&category(id,i instanceof BlockItem).equals(category)&&
-            !(id.getNamespace().equals("chunkprogression")&&(id.getPath().startsWith("file_")||id.getPath().startsWith("expedition_relic_")||id.getPath().equals("anomaly_scanner")))&&Catalog.rewardIdAllowed(id.getPath());
+            !(id.getNamespace().equals("chunkprogression")&&(id.getPath().startsWith("part_")||id.getPath().startsWith("seam_")||id.getPath().startsWith("file_")||id.getPath().startsWith("expedition_relic_")||id.getPath().equals("anomaly_scanner")))&&Catalog.rewardIdAllowed(id.getPath());
     }
     public static int tier(Item i){
         int index=Relics.items.indexOf(i);

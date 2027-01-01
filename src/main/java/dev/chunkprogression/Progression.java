@@ -140,6 +140,7 @@ public final class Progression {
     private void scan(ServerWorld w,Region r,int cx,int cz){
         if(r.isOpen(cx,cz))return;
         WorldChunk c=w.getChunk(cx,cz);
+        if(!state.legacy){opening++;try{Industry.deposit(w,cx,cz);}finally{opening--;}}
         if(r.initialized&&!state.legacy){opening++;try{Sites.build(w,r,cx,cz);}finally{opening--;}}
         r.markers.remove(key(cx,cz));if(!state.legacy)sites.expand(w,r,cx,cz);
         NaturalChunk n=new NaturalChunk();n.minY=w.getBottomY();
@@ -178,7 +179,10 @@ public final class Progression {
         Region r=region(w);if(p.isSpectator()||!r.isOpen(pos.getX()>>4,pos.getZ()>>4)||!w.getBlockState(pos).isOf(Blocks.BARREL)||!p.getMainHandStack().isOf(Items.REDSTONE_TORCH))return false;
         long k=pos.asLong();if(p.isSneaking()){r.workshops.remove(k);dirty=true;p.sendMessage(Text.literal("Станок отключён"),true);return true;}
         if(!Workshop.head(w.getBlockState(pos.up()).getBlock()))return false;
+        int branch=Industry.branch(w.getBlockState(pos.up()).getBlock());
+        if(!r.technology.contains(branch)){p.sendMessage(Text.literal("Сначала изучите раздел «"+Industry.BRANCH[branch]+"» в мастерской"),false);return true;}
         var machine=r.workshops.computeIfAbsent(k,unused->new Workshop.Machine());dirty=true;
+        if(machine.fault&&!w.getBlockState(pos.down()).isOf(Blocks.REDSTONE_BLOCK)){machine.fault=false;machine.status="Защита сброшена";}
         p.sendMessage(Text.literal(machine.status+" · "+machine.energy+"/120 Э · циклов "+machine.cycles),true);return true;
     }
     public void blockChanged(ServerWorld w,BlockPos pos,BlockState old,BlockState updated){
@@ -588,7 +592,7 @@ public final class Progression {
         if(tick%40==0)for(ServerWorld world:server.getWorlds()){Region region=region(world);for(var e:region.workshops.entrySet()){var machine=e.getValue();machine.status=Workshop.run(world,BlockPos.fromLong(e.getKey()),region,machine);dirty=true;}}
         radarTick();if(!sites.queue.isEmpty()){sites.survey();dirty=true;}
         long day=Math.floorDiv(server.getOverworld().getTimeOfDay(),24000L);
-        if(day>state.day){state.day=day;dirty=true;}
+        if(day>state.day){state.day=day;dirty=true;String event=WorldEvents.label(day*24000L,server.getOverworld().getSeed());if(!event.isEmpty())announce(event);}
         for(ServerPlayerEntity p:server.getPlayerManager().getPlayerList()){
             boundary(p);deliver(p,data(p),false);
             if(tick%10==0){
@@ -605,6 +609,10 @@ public final class Progression {
         Player d=data(p);Region r=region(p.getServerWorld());
         Net.View v=new Net.View();v.dimension=id(p.getServerWorld());v.playerX=p.getBlockX()>>4;v.playerZ=p.getBlockZ()>>4;
         var a=d.profile;var story=state.story;v.profile=a;v.legacy=state.legacy;v.pending=r.pending.size();v.step=story.step;v.ending=story.ending;v.progress=story.progress;v.route=story.route;v.online=online().size();v.votes=story.tally(online());v.voted=story.votes.containsKey(p.getUuidAsString());
+        v.production=r.production;v.machines=r.workshops.size();v.technology=r.technology;v.products=r.products;
+        for(var factory:r.workshops.values()){v.energy+=factory.energy;if(factory.fault)v.faults++;}
+        v.contract=WorldEvents.contract(state.day);v.fulfilled=d.lastContract==state.day;
+        v.event=WorldEvents.label(server.getOverworld().getTimeOfDay(),server.getOverworld().getSeed());
         v.archive=d.archive;v.discovered=story.discovered;v.increment=config.chunkCostIncrement;v.cap=config.maxChunkCost;
         v.markers=Sites.visible(r,8+(a.has(1)?1:0)+(a.has(5)?1:0)+(a.has(8)?2:0));
         v.radar=p.hasPermissionLevel(2)&&radar.contains(p.getUuid());
@@ -913,6 +921,18 @@ public final class Progression {
                 case "admin_view" -> {surveyView(p,req);return;}
                 case "admin_radar" -> {if(req.amount==1)radar.add(p.getUuid());else{radar.remove(p.getUuid());radarQueue.remove(p.getUuid());}}
                 case "sync" -> {}
+                case "industry" -> {
+                    int n=req.index;Region r=region(p.getServerWorld());
+                    if(p.isSpectator()||n<1||n>=Industry.PRICE.length||r.technology.contains(n)||!r.technology.contains(Industry.PARENT[n]))return;
+                    int cost=Industry.PRICE[n];
+                    if(r.production<cost||inventory(p,Items.REDSTONE)<cost){notice(p,"error","Нужны циклы производства и красная пыль","",0);return;}
+                    consume(p,Items.REDSTONE,cost);r.technology.add(n);dirty=true;save();announce("Изучено: "+Industry.BRANCH[n]);
+                }
+                case "contract" -> {
+                    long day=state.day;int n=WorldEvents.contract(day);Player owner=data(p);Item part=Industry.parts.get(n);
+                    if(p.isSpectator()||owner.lastContract==day||req.index!=n||inventory(p,part)<3)return;
+                    consume(p,part,3);owner.credit(180+5*n);owner.awardXp(95,config);owner.lastContract=day;dirty=true;save();notice(p,"quest","Заказ выполнен","",0);
+                }
                 case "batch" -> purchase(p,req);
                 case "survey" -> survey(p,req);
                 case "skill" -> {if(data(p).profile.learn(req.index,state.story.step)){dirty=true;save();notice(p,"quest","Навык изучен","",0);}}
@@ -1145,6 +1165,12 @@ public final class Progression {
     private void second(ServerPlayerEntity p,Player d){
         if(region(p.getServerWorld()).isOpen(p.getBlockX()>>4,p.getBlockZ()>>4))switch(Territory.trait(p.getServerWorld().getSeed(),p.getBlockX()>>4,p.getBlockZ()>>4)){case 1->{effect(p,JUMP_BOOST,42,1);effect(p,SLOW_FALLING,42,0);}case 2->effect(p,HASTE,42,d.profile.has(3)?1:0);case 3->effect(p,SPEED,42,0);case 4->effect(p,WATER_BREATHING,42,0);}
         scanPersonalItems(p,d);
+        if(p.getServerWorld()==server.getOverworld())switch(WorldEvents.event(server.getOverworld().getTimeOfDay(),server.getOverworld().getSeed())){
+            case 1 -> effect(p,HASTE,45,1);
+            case 2 -> {effect(p,SLOW_FALLING,45,0);effect(p,JUMP_BOOST,45,1);}
+            case 3 -> {if(p.getY()<32)effect(p,NIGHT_VISION,260,0);}
+            case 4 -> {if(p.isTouchingWater()){effect(p,WATER_BREATHING,45,0);effect(p,DOLPHINS_GRACE,45,0);}}
+        }
         expeditionTick(p,d);
         Campaign c=state.story;var a=d.profile;syncStory(d);
         var w=p.getServerWorld();Region r=region(w);String k=key(p.getBlockX()>>4,p.getBlockZ()>>4);

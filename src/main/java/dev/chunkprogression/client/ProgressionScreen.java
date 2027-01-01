@@ -1,5 +1,6 @@
 package dev.chunkprogression.client;
 
+import dev.chunkprogression.Industry;
 import dev.chunkprogression.Catalog;
 import dev.chunkprogression.Campaign;
 import dev.chunkprogression.Territory;
@@ -47,7 +48,7 @@ public final class ProgressionScreen extends Screen {
     private final Map<String,Long> press=new HashMap<>();
     private final Map<String,TextFieldWidget> adminFields=new LinkedHashMap<>();
     private TextFieldWidget focusedField;
-    private boolean developer,guide; private final Set<TextFieldWidget> visibleFields=new HashSet<>(); private long lastRadar; private String lastArea=""; private boolean adminVisible,adminPage,boxDrag; private int dailyPage;
+    private int lineIndex,industryPage,techIndex;private boolean developer,guide; private final Set<TextFieldWidget> visibleFields=new HashSet<>(); private long lastRadar; private String lastArea=""; private boolean adminVisible,adminPage,boxDrag; private int dailyPage;
     private double scale=1,ox,oy;
     private int mapX,mapY,mapW,mapH,sliderX,sliderY,sliderW,sliderMax;
     private boolean mapEnabled,mapDrag,sliderDrag,scrollDrag;
@@ -202,10 +203,53 @@ public final class ProgressionScreen extends Screen {
         }
     }
     private void workshopGuide(DrawContext c,int mx,int my){
-        heading(c,"Мастерская","Соберите вертикальную колонну из трёх блоков");
+        var v=ProgressionClient.view;
+        if(v==null)return;
+        int x=L+10,w=CW-20;
+        String[] labels={"Сборка","Рецепты","Технологии","Сеть","Заказы"};
+        for(int i=0;i<5;i++){int page=i;button(c,"book"+i,labels[i],x+i*74,20,71,20,mx,my,true,i==industryPage,()->industryPage=page);}
+        button(c,"exitBook","Назад",x,274,w,20,mx,my,true,false,()->guide=false);
+        if(industryPage==1){
+            var line=Industry.LINES.get(lineIndex);
+            int idx=lineIndex;
+            button(c,"prev","‹",x,52,28,22,mx,my,true,false,()->lineIndex=Math.floorMod(idx-1,30));
+            button(c,"next","›",x+w-28,52,28,22,mx,my,true,false,()->lineIndex=(idx+1)%30);
+            centered(c,(idx+1)+" / 30   "+line.title(),x+w/2,59,TEXT,w-60);
+            String[] ids={"minecraft:"+line.head(),"minecraft:"+line.raw(),"chunkprogression:part_"+(2*idx),"chunkprogression:part_"+(2*idx+1),"minecraft:"+line.result()};
+            for(int i=0;i<5;i++){
+                int y=82+i*27;card(c,x,y,w,25,i==0?ACCENT:theme.edge());
+                c.drawItem(new ItemStack(Registries.ITEM.get(Identifier.of(ids[i]))),x+5,y+4);
+                text(c,new String[]{"Сверху","Сырьё ×"+line.units(),"Этап 1","Этап 2","Выход ×"+line.output()}[i],x+27,y+8,MUTED,85);
+                text(c,ProgressionClient.itemName(ids[i]),x+113,y+8,TEXT,w-118);
+            }
+            text(c,Industry.BRANCH[line.branch()]+" · "+line.energy()+" Э за этап · "+(v.technology.contains(line.branch())?"изучено":"требуется исследование"),x,226,GOLD,w);
+            text(c,"После каждого этапа переложите результат в ячейку 1.",x,245,TEXT,w);return;
+        }
+        if(industryPage==2){
+            int[] xs={25,108,108,195,195,280,338},ys={126,89,172,89,172,89,126};
+            for(int i=1;i<7;i++)link(c,x+xs[Industry.PARENT[i]],ys[Industry.PARENT[i]],x+xs[i],ys[i],v.technology.contains(i)?GREEN:LOCKED);
+            for(int i=0;i<7;i++){int n=i;node(c,"tech"+i,x+xs[i],ys[i],13,techIndex==i,true,v.technology.contains(i)?GREEN:ACCENT,"minecraft:"+new String[]{"anvil","redstone","cauldron","spyglass","brewing_stand","note_block","beacon"}[i],mx,my,()->techIndex=n);}
+            int n=techIndex,price=Industry.PRICE[n];
+            text(c,Industry.BRANCH[n]+" · "+(n==0?"база":"после раздела «"+Industry.BRANCH[Industry.PARENT[n]]+"»"),x,198,TEXT,w);
+            text(c,"Циклы: "+v.production+" / "+price+" · Цена: "+price+" красной пыли",x,217,GOLD,w);
+            button(c,"learnTech",v.technology.contains(n)?"Изучено":"Исследовать для всего измерения",x,236,w,23,mx,my,n>0&&!v.technology.contains(n)&&v.technology.contains(Industry.PARENT[n])&&v.production>=price,false,()->action("industry",n,0));return;
+        }
+        if(industryPage==3){
+            String[] details={"Станки: "+v.machines+"    Заряд: "+v.energy+" Э    Аварии: "+v.faults,"Обработано партий: "+v.production+"    Видов продукции: "+v.products.size(),"От бочки до бочки проведите прямую линию (1-16 блоков).","Цепи переносят предметы на восток или юг. Поставьте","бочку сырья на западе, готовой продукции на востоке.","Громоотводы выравнивают заряд соседних станков.","Железное основание принимает энергию по сети.","Блок красного камня даёт 30 Э за 2 секунды. При заряде","выше 90 Э срабатывает защита. Смените основание","и нажмите на бочку красным факелом для сброса.","Руды в дробитель: касситерит → железо, киноварь →","красная пыль, флюорит → осколки аметиста."};
+            for(int i=0;i<details.length;i++)text(c,details[i],x,54+i*17,i<2?GREEN:TEXT,w);return;
+        }
+        if(industryPage==4){
+            int n=v.contract;
+            text(c,"Заказ до рассвета",x,61,GOLD,w);
+            text(c,ProgressionClient.itemName("chunkprogression:part_"+n)+" ×3",x,86,TEXT,w);
+            text(c,"Оплата: "+(180+5*n)+" монет и 95 опыта",x,106,GREEN,w);
+            button(c,"recipe","Показать рецепт",x,129,w,22,mx,my,true,false,()->{lineIndex=n/2;industryPage=1;});
+            button(c,"contract",v.fulfilled?"Выполнено":"Внести из инвентаря",x,158,w,22,mx,my,!v.fulfilled,false,()->action("contract",n,0));
+            paragraph(c,v.event.isEmpty()?"Событий сейчас нет":v.event,x,208,w,MUTED);return;
+        }
         String[] lines={"1. Снизу печь для угля или медный блок для солнца.","2. В середине бочка. Сверху рабочий блок из списка.","3. ПКМ красным факелом по бочке: запуск и показания.","4. В бочку: сырьё в ячейку 1, уголь в 2, выход с 3.","Точило · сырое железо или золото → 12 кусочков за 12 Э","Булыжник → гравий (2 Э), гравий → кремень (4 Э)","Наковальня · 9 кусочков → слиток (3 Э), 8 угля → блок (8 Э)","Аметист · 4 осколка аметиста → осколок эха (60 Э)","4 гнилой плоти → кожа (16 Э), 4 песка → кварц (12 Э)","Уголь даёт 60 Э. Солнце даёт 2 Э за 2 с под открытым небом.","Сигнал на бочку ставит станок на паузу. Shift + ПКМ","красным факелом отключает станок и сбрасывает заряд."};
         for(int i=0;i<lines.length;i++)text(c,lines[i],L+11,56+i*17,i>=4&&i<=8?GREEN:TEXT,CW-23);
-        button(c,"returnGuide","Назад",L+10,270,CW-20,21,mx,my,true,false,()->guide=false);
+        
     }
     private void settings(DrawContext c,int mx,int my){
         int x=L+10,w=CW-20,bw=173;
@@ -268,7 +312,7 @@ public final class ProgressionScreen extends Screen {
         
         int w=(CW-28)/2,x=L+9;
         for(int i=0;i<v.shop.size();i++){
-            var offer=v.shop.get(i);int index=i,xx=x+(i%2)*(w+10),y=53+(i/2)*36;
+            var offer=v.shop.get(i);int index=i,xx=x+(i%2)*(w+10),y=25+(i/2)*39;
             boolean unlocked=v.level>=offer.level();
             card(c,xx,y,w,33,unlocked?ACCENT:LOCKED);
             Identifier id=Identifier.tryParse(offer.item());
@@ -352,6 +396,7 @@ public final class ProgressionScreen extends Screen {
         if(!reveal&&m.focus>active)m.focus=active;
         int x=L+14,base=83;
         heading(c,"Главные задания","Выполнено "+v.main+" / 100   ·   "+(reveal?"Режим просмотра":"Колесо мыши для прокрутки"));
+        button(c,"book","Мастерская",L+CW-118,47,109,18,mx,my,true,false,()->{guide=true;industryPage=1;});
         button(c,"mainPin",v.pinMain?"Открепить":"Закрепить",L+9,47,84,18,mx,my,v.active!=null,v.pinMain,()->action("pin_main",0,v.pinMain?0:1));
         int prevX=0,prevY=0;
         for(int i=0;i<20;i++){
@@ -760,6 +805,7 @@ public final class ProgressionScreen extends Screen {
     @Override public boolean mouseScrolled(double mouseX,double mouseY,double horizontal,double vertical){
         double x=lx(mouseX),y=ly(mouseY);if(!inside(x,y,L,0,CW,H))return super.mouseScrolled(mouseX,mouseY,horizontal,vertical);
         int delta=vertical>0?-1:vertical<0?1:0;
+        if(guide){if(industryPage==1)lineIndex=Math.floorMod(lineIndex+delta,30);return true;}
         if(m.settings)return false;
         if(m.changelog)m.changeScroll=Math.max(0,m.changeScroll+delta);
         else if(m.tab==ARCHIVE&&!m.reading)m.page+=delta;

@@ -9,6 +9,7 @@ public final class Catalog {
     public record Spec(String kind,String target,int amount){}
     public record Offer(String department,int departmentLevel,String item,int level,int count,int price){}
     private static Spec s(String kind,String target,int n){return new Spec(kind,target,n);}
+    private static Spec part(int index){return s("acquire","chunkprogression:part_"+index,1);}
     private static Spec w(int n){return s("walk","",n);}
     private static Spec j(int n){return s("jump","",n);}
     private static Spec c(String id,int n){return s("craft","minecraft:"+id,n);}
@@ -19,25 +20,25 @@ public final class Catalog {
     private static Spec d(String id){return s("dimension","minecraft:"+id,1);}
     public static final List<Spec> MAIN=List.of(
         // 1-10: starting survival, no rare biome or purchased items required.
-        c("stick",4),c("crafting_table",1),c("wooden_pickaxe",1),c("stone_pickaxe",1),c("stone_axe",1),c("stone_shovel",1),c("furnace",1),a("charcoal",1),c("torch",8),c("chest",1),
+        c("stick",4),c("crafting_table",1),c("wooden_pickaxe",1),c("stone_pickaxe",1),c("stone_axe",1),c("oak_planks",4),c("furnace",1),a("charcoal",1),c("torch",8),c("chest",1),
         // 11-20: basic construction and stockpiles.
-        c("stone_hoe",1),a("wheat_seeds",1),c("barrel",1),c("stone_sword",1),s("below","40",1),a("apple",1),c("campfire",1),a("iron_ingot",2),c("iron_sword",1),c("shield",1),
+        c("stone_hoe",1),a("wheat_seeds",1),c("barrel",1),c("stone_sword",1),s("below","40",1),a("wheat",1),c("campfire",1),a("iron_ingot",2),c("iron_sword",1),c("shield",1),
         // 21-30: tools, farming and the first serious expeditions.
         a("iron_ingot",6),c("shears",1),c("bucket",1),c("iron_pickaxe",1),c("compass",1),a("copper_ingot",16),s("biomes","",2),c("bread",8),s("fish","",3),c("iron_chestplate",1),
         // 31-40: agriculture, combat and mining.
-        s("height","110",1),s("breed","",4),a("redstone",32),c("lightning_rod",3),s("below","-30",1),a("gold_ingot",16),c("anvil",1),s("fish","",12),s("biomes","",3),a("diamond",5),
+        s("height","110",1),s("breed","",4),a("redstone",32),c("redstone_torch",1),s("below","-30",1),a("gold_ingot",16),c("anvil",1),part(0),s("biomes","",3),a("diamond",5),
         // 41-50: enchantment, rare resources and journey to the Nether.
-        c("diamond_pickaxe",1),a("obsidian",14),c("enchanting_table",1),s("enchant","",4),a("bookshelf",12),c("copper_block",4),a("emerald",8),s("trade","",5),c("diamond_sword",1),d("the_nether"),
+        c("diamond_pickaxe",1),a("obsidian",14),c("enchanting_table",1),s("enchant","",4),a("bookshelf",12),part(12),a("emerald",8),s("trade","",5),c("diamond_sword",1),d("the_nether"),
         // 51-60: exploration of the Nether and brewing.
-        b("netherrack",256),a("quartz",48),a("glowstone_dust",32),a("soul_sand",24),a("nether_wart",16),a("basalt",32),c("brewing_stand",1),a("magma_cream",16),a("ender_pearl",8),c("ender_eye",8),
+        c("grindstone",1),a("quartz",48),a("glowstone_dust",32),a("soul_sand",24),a("nether_wart",16),part(16),c("brewing_stand",1),a("magma_cream",16),a("ender_pearl",8),c("ender_eye",8),
         // 61-70: advanced combat, enchanting and ancient materials.
-        a("blackstone",48),a("crying_obsidian",16),a("prismarine_shard",24),a("ancient_debris",4),s("biomes","",4),s("enchant","",10),a("diamond",12),a("gilded_blackstone",4),s("trade","",15),c("ender_chest",2),
+        part(25),a("crying_obsidian",16),a("prismarine_shard",24),a("ancient_debris",4),s("biomes","",4),s("enchant","",10),a("diamond",12),a("gilded_blackstone",4),part(29),c("ender_chest",2),
         // 71-80: prepare a portal and explore the End.
-        a("blaze_rod",20),c("ender_eye",12),s("height","180",1),c("diamond_chestplate",1),d("the_end"),b("end_stone",256),a("purpur_block",24),a("chorus_fruit",32),a("dragon_breath",8),a("end_rod",12),
+        a("blaze_rod",20),c("ender_eye",12),part(39),c("diamond_chestplate",1),d("the_end"),part(45),part(49),a("chorus_fruit",32),a("dragon_breath",8),a("end_rod",12),
         // 81-90: technology, end cities, ancient cities and underwater ruins.
-        a("shulker_shell",8),c("shulker_box",2),a("ancient_debris",12),a("netherite_scrap",12),c("netherite_ingot",3),a("echo_shard",8),a("heart_of_the_sea",1),a("nautilus_shell",12),c("conduit",1),a("totem_of_undying",3),
+        a("shulker_shell",8),c("shulker_box",2),a("ancient_debris",12),a("netherite_scrap",12),c("netherite_ingot",3),a("echo_shard",8),a("heart_of_the_sea",1),a("nautilus_shell",12),c("conduit",1),part(52),
         // 91-100: final mastery.
-        b("obsidian",64),s("biomes","",5),s("height","260",1),a("netherite_block",1),c("beacon",1),a("elytra",1),c("respawn_anchor",2),a("netherite_ingot",8),s("enchant","",25),a("dragon_egg",1)
+        b("obsidian",64),s("biomes","",5),part(55),part(57),c("beacon",1),a("elytra",1),c("respawn_anchor",2),a("netherite_ingot",8),a("dragon_egg",1),part(59)
     );
     public static Quest main(int index,Config config){
         if(index<0||index>=MAIN.size())return null;

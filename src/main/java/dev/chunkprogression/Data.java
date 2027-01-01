@@ -60,7 +60,7 @@ public final class Data {
         public int pinnedDailies=0;
         public boolean pinMain=false,pinStory=false;
         public Set<Integer> archive=new TreeSet<>();
-        public long totalRolls=0;
+        public long lastContract=Long.MIN_VALUE;public long totalRolls=0;
         public Map<String,RollRecord> rollHistory=new LinkedHashMap<>();
         public Quest active, challenge;
         public long challengeDay=Long.MIN_VALUE;
@@ -146,6 +146,9 @@ public final class Data {
     }
 
     public static final class Region implements Boundary.Grid {
+        public Set<Integer> technology=new TreeSet<>(Set.of(0));
+        public Set<String> products=new TreeSet<>();
+        public long production;
         public Map<Long,Workshop.Machine> workshops=new HashMap<>();
         public Map<String, NaturalChunk> open = new LinkedHashMap<>();
         public Map<String, Long> totals = new HashMap<>();
