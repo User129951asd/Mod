@@ -471,12 +471,12 @@ public final class Progression {
     private List<Quest> generate(ServerPlayerEntity p,Player d){
         if(d.recentDailies==null)d.recentDailies=new ArrayList<>();
         DailyTasks.remember(d.recentDailies,d.daily);
-        List<Quest> result=DailyTasks.select(dailyChoices(p,d),d.recentDailies,random);
+        List<Quest> result=DailyTasks.select(dailyChoices(p,d),d.recentDailies,random,state.dailyCount);
         DailyTasks.remember(d.recentDailies,result);return result;
     }
     private void ensureQuests(ServerPlayerEntity p,Player d){
         if((d.active==null||DailyTasks.combat(d.active))&&d.main<Catalog.MAIN.size()){d.active=Catalog.main(d.main,config);baseline(p,d,d.active);dirty=true;}
-        if(d.day<state.day||d.daily.size()!=3){
+        if(d.day<state.day||d.daily.isEmpty()){
             d.daily=generate(p,d);d.day=state.day;dirty=true;
             notice(p,"daily","Новые ежедневные задания","",0);
         }
@@ -612,6 +612,7 @@ public final class Progression {
                 if(Math.abs(xy[0]-v.playerX)<=range+20&&Math.abs(xy[1]-v.playerZ)<=range+20&&Sites.near(r,xy[0],xy[1],range))biomes.put(e.getKey(),e.getValue());
             }
             v.biomes=biomes;
+            for(String cell:biomes.keySet()){int[] pos=coords(cell);int trait=Territory.trait(p.getServerWorld().getSeed(),pos[0],pos[1]);if(trait>0)v.traits.put(cell,Territory.TRAITS[trait]);}
         }
         if(a.has(2)){
             Map<String,String> names=new HashMap<>();
@@ -791,8 +792,9 @@ public final class Progression {
         d.active.progress=d.active.amount;check(p,d);dirty=true;send(p);save();
     }
     public void adminChunks(ServerPlayerEntity p,int count){
-        if(!p.hasPermissionLevel(2))return;ServerWorld w=p.getServerWorld();Region r=region(w);if(!r.pending.isEmpty())return;count=MathHelper.clamp(count,1,32);
-        for(int i=0;i<count;i++){
+        if(!p.hasPermissionLevel(2))return;ServerWorld w=p.getServerWorld();Region r=region(w);if(!r.pending.isEmpty())return;count=MathHelper.clamp(count,1,50);
+        int goal=r.open.size()+count;
+        while(r.open.size()<goal){
             Set<String> candidates=new LinkedHashSet<>();
             for(String k:r.open.keySet()){int[] v=coords(k);for(int[] a:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})if(r.adjacent(v[0]+a[0],v[1]+a[1]))candidates.add(key(v[0]+a[0],v[1]+a[1]));}
             String chosen=candidates.stream().min(Comparator.comparingLong(k->{int[] v=coords(k);return Math.abs((long)v[0]-(p.getBlockX()>>4))+Math.abs((long)v[1]-(p.getBlockZ()>>4));})).orElse(null);
@@ -823,7 +825,7 @@ public final class Progression {
                 case "buy_roll" -> buyRoll(p);
                 case "buy_food" -> buyFood(p,req.index);
                 case "admin_story" -> adminStory(p,req.index,req.amount);
-                case "pin_daily" -> {Player d=data(p);d.pinnedDailies=req.amount!=0?7:0;dirty=true;save();}
+                case "pin_daily" -> {Player d=data(p);d.pinnedDailies=req.amount!=0?255:0;dirty=true;save();}
                 case "pin_story" -> {Player d=data(p);d.pinStory=req.amount!=0;dirty=true;save();}
                 case "pin_main" -> {Player d=data(p);d.pinMain=req.amount!=0;dirty=true;save();}
                 case "admin_coins" -> {if(p.hasPermissionLevel(2)&&req.amount>0){Player d=data(p);d.credit(Math.min(1000000,req.amount));dirty=true;save();notice(p,"quest","Баланс: "+d.coins+" монет","",0);}}
@@ -833,7 +835,23 @@ public final class Progression {
                 case "recall" -> recall(p);
                 case "admin_xp" -> adminXp(p,req.amount);
                 case "admin_daily" -> refresh(p);
-                case "admin_complete" -> adminComplete(p,req.index);
+                case "admin_points","admin_skills","admin_archive","admin_count" -> {
+                    if(!p.hasPermissionLevel(2))return;
+                    Player d=data(p);var a=d.profile;
+                    if(req.type.equals("admin_count")){
+                        state.dailyCount=MathHelper.clamp(req.amount,1,8);
+                        for(Player owner:state.players.values())owner.daily.clear();
+                        for(var online:server.getPlayerManager().getPlayerList())ensureQuests(online,data(online));
+                    }else if(req.type.equals("admin_points"))a.bonusPoints=Math.min(10000,a.bonusPoints+MathHelper.clamp(req.amount,1,60));
+                    else if(req.type.equals("admin_skills")){
+                        a.bonusPoints=Math.max(a.bonusPoints,60-state.story.step-state.story.step/5);
+                        for(int n=0;n<60;n++)a.skills.add(n);
+                    }else{
+                        for(int n=0;n<Campaign.SITE.length;n++)state.story.discovered.add(n);
+                        for(int n=0;n<50;n++){d.archive.add(n);if(n<20)a.artifacts.add(n);if(n<15)a.phenomena.add(n);if(n<10)a.tech.add(n);if(n<8)a.expeditionRelics.add(n);}
+                    }
+                    dirty=true;save();send(p);
+                }
                 case "admin_main_at" -> adminMainAt(p,req.index);
                 case "admin_chunks" -> adminChunks(p,req.amount);
                 default -> {return;}
@@ -856,7 +874,7 @@ public final class Progression {
         grant(p,"signal",c.step>=25);grant(p,"finale",c.step>=50);
         grant(p,"scholar",skills>=20);grant(p,"mastery",skills>=60);
         grant(p,"legend",d.rollHistory.values().stream().anyMatch(r->r.rarity==3));
-        grant(p,"completion",Campaign.completion(d.main,c.step,d.archive.size(),c.discovered.size())>=100);
+        grant(p,"completion",Campaign.completion(d.main,c.step,d.profile.entries(d.archive.size(),c.discovered.size()),c.discovered.size())>=100);
     }
     private final ResourceHints resourceHints=new ResourceHints();
     private final Sites sites=new Sites();
@@ -1013,6 +1031,7 @@ public final class Progression {
         }
     }
     private void second(ServerPlayerEntity p,Player d){
+        if(region(p.getServerWorld()).isOpen(p.getBlockX()>>4,p.getBlockZ()>>4))switch(Territory.trait(p.getServerWorld().getSeed(),p.getBlockX()>>4,p.getBlockZ()>>4)){case 1->{effect(p,JUMP_BOOST,42,1);effect(p,SLOW_FALLING,42,0);}case 2->effect(p,HASTE,42,0);case 3->effect(p,SPEED,42,0);case 4->effect(p,WATER_BREATHING,42,0);}
         scanPersonalItems(p,d);
         expeditionTick(p,d);
         Campaign c=state.story;var a=d.profile;syncStory(d);
@@ -1022,12 +1041,12 @@ public final class Progression {
         if(site!=null&&Math.abs(p.getBlockY()-r.heights.get(k))<12&&r.visited.add(k)){
             r.visited.addAll(Sites.group(w,r,p.getBlockX()>>4,p.getBlockZ()>>4));
             boolean newType=c.discovered.add(site);dirty=true;
-            if(newType&&a.has(0))give(p,Items.BREAD,8);
+            
             if(newType&&a.has(9))a.tokens++;
             d.credit(25+(a.has(2)?40:0)+(a.has(7)?60:0));
             if(a.has(6))d.awardXp(100,config);
             if(a.has(7))give(p,Items.TORCH,16);
-            if(a.has(2))effect(p,NIGHT_VISION,1200,0);
+            
             notice(p,"main","Обнаружено: "+Campaign.SITE[site],"",1);
             if(c.allStorySites())for(Player owner:state.players.values())if(!owner.profile.sitesPaid){owner.profile.sitesPaid=true;owner.profile.tokens+=5;}
             if(site==4||site==18||site==19)anomaly(p,site%15);

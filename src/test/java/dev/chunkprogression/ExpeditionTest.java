@@ -15,8 +15,8 @@ class ExpeditionTest {
         assertEquals(0,Campaign.completion(0,0,0,0));
         assertEquals(25,Campaign.completion(100,0,0,0));
         assertTrue(Campaign.completion(100,50,50,55)<100);
-        assertEquals(100,Campaign.completion(100,50,50,56));
-        assertEquals(100,Campaign.completion(101,100,100,100));
+        assertEquals(100,Campaign.completion(100,50,Campaign.ARCHIVE_TOTAL,56));
+        assertEquals(100,Campaign.completion(101,100,200,100));
     }
     @Test void extraSitesAndSkillEffects(){
         Data.Region r=new Data.Region();r.anchorX=112;r.anchorZ=-96;

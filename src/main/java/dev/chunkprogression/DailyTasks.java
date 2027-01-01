@@ -20,11 +20,14 @@ public final class DailyTasks {
         return switch(q.kind){case "excavate","mine"->"mining";case "walk","sprint","sneakwalk","jump","climb","swim","chunks","biomes"->"exploration";case "craft","smelt"->"crafting";default->q.kind;};
     }
     public static List<Data.Quest> select(List<Data.Quest> choices,List<String> recent,Random random){
+        return select(choices,recent,random,3);
+    }
+    public static List<Data.Quest> select(List<Data.Quest> choices,List<String> recent,Random random,int limit){
         List<Data.Quest> pool=new ArrayList<>(choices.stream().filter(q->!combat(q)).toList()),result=new ArrayList<>();
         Collections.shuffle(pool,random);
         Set<String> groups=new HashSet<>(),keys=new HashSet<>();
         // One easy, one medium and a freely selected third task. Prefer different activities.
-        for(int slot=0;slot<3;slot++){
+        for(int slot=0;slot<limit;slot++){
             int wanted=slot==0?1:slot==1?2:0;Data.Quest picked=null;
             for(int pass=0;pass<8&&picked==null;pass++)for(Data.Quest q:pool){
                 String key=key(q),group=group(q);

@@ -11,7 +11,9 @@ public final class Campaign {
         public Set<Integer> skills=new TreeSet<>(),artifacts=new TreeSet<>(),tech=new TreeSet<>(),phenomena=new TreeSet<>(),expeditionRelics=new TreeSet<>();
         public int restored;
         public boolean has(int i){return skills.contains(i);}
-        public int points(int step){return step+step/5-skills.size();}
+        public int bonusPoints;
+        public int entries(int notes,int sites){return notes+sites+artifacts.size()+phenomena.size()+tech.size()+expeditionRelics.size();}
+        public int points(int step){return bonusPoints+step+step/5-skills.size();}
         public boolean visible(int i){return i>=0&&i<60&&(has(i)||i%10==0||has(i-1));}
         public boolean learn(int i,int step){
             return i>=0&&i<60&&points(step)>0&&(i%10==0||has(i-1))&&skills.add(i);
@@ -26,7 +28,7 @@ public final class Campaign {
     }
     public static final String[] BRANCH={"Путь","Казна","Жизнь","Добыча","Удача","Разлом"};
     public static final String[] SKILLS=(
-        "Полевой паёк · 8 хлеба за руины; биомы на карте|Разведчик · +1 чанк обзора; высота местности|Фонарщик · ночное зрение, 40 монет в руинах; тип структуры|Геодезист · +1 жетон за главу|Возвращение · путь к старту через карту (5 мин)|Спутник · +1 чанк обзора; разведка ресурсов|Экспедиция · +100 XP за руины|Аванпост · 16 факелов и 60 монет в руинах|Горизонт · +2 чанка обзора; редкие руды|Первопроходец · жетон за новый тип руин|"+
+        "Картограф · биомы и свойства чанков|Разведчик · +1 чанк обзора; высота местности|Аналитик · названия структур и 40 монет за открытие|Геодезист · +1 жетон за главу|Возвращение · путь к старту через карту (5 мин)|Спутник · +1 чанк обзора; разведка ресурсов|Экспедиция · +100 XP за руины|Аванпост · 16 факелов и 60 монет в руинах|Горизонт · +2 чанка обзора; редкие руды|Первопроходец · жетон за новый тип руин|"+
         "Аванс · +25 монет за ежедневку|Серия дня · +100 монет за все ежедневки|Премия · +35 монет за главное|Наставник · +40 XP за ежедневку|Рента · +100 монет за главу|Проводник · жетон за каждое 5-е главное|Открытие · +70 XP за главное|Звёздный пропуск · жетон за все ежедневки|Казна · +220 монет за главу|Джокер · крутка за каждое 10-е главное|"+
         "Пловец · дыхание под водой|Светляк · ночное зрение в глубине|Атлет · скорость I при беге|Термозащита · огнестойкость в Аду|Амфибия · прыжок и быстрое плавание|Парашют · плавное падение с высоты|Аптечка · регенерация при 3 сердцах|Резерв · насыщение при голоде|Щит · сопротивление при 5 сердцах|Страж · сила в разломе|"+
         "Забой · спешка в глубине|Угольщик · 20% шанс угля из камня|Фермер · семена из дёрна и бонус урожая|Лесник · 35% на бревно|Гравий · 50% на кремень|Металлург · 25% на сырое железо из руды|Геолог · координаты ближайшего редкого блока задания; 15% на кварц|Бур · спешка II в глубине|Рыболов · +1 треска за улов|Ювелир · 25% на алмаз из руды|"+
@@ -39,8 +41,9 @@ public final class Campaign {
     public static final String[] EXTRA_ICONS={"bookshelf","copper_block","flowering_azalea","prismarine","stone_bricks","chiseled_sandstone","packed_ice","oak_log","stone_bricks","dark_oak_planks","anvil","mossy_stone_bricks","amethyst_block","bricks","hay_block","polished_blackstone","cracked_stone_bricks","rail","white_wool","moss_block","red_sandstone","smooth_quartz","spruce_log","wheat","deepslate_bricks","terracotta","blast_furnace","glass","brewing_stand","sculk_sensor","bone_block","iron_block","redstone_lamp","rail","ender_chest","amethyst_cluster"};
     public static String siteIcon(int i){return i<20?"chunkprogression:panel_"+i:"minecraft:"+EXTRA_ICONS[i-20];}
     public boolean allStorySites(){for(int i=0;i<20;i++)if(!discovered.contains(i))return false;return true;}
+    public static final int ARCHIVE_TOTAL=50+SITE.length+20+15+10+8;
     public static double completion(int main,int step,int archive,int sites){
-        return 25*(fraction(main,100)+fraction(step,50)+fraction(archive,50)+fraction(sites,SITE.length));
+        return 25*(fraction(main,100)+fraction(step,50)+fraction(archive,ARCHIVE_TOTAL)+fraction(sites,SITE.length));
     }
     private static double fraction(int n,int max){return Math.max(0,Math.min(1,(double)n/max));}
     public static final String[] ANOM="Слепая зона|Сбой мышц|Ударная волна|Затмение|Вязкое время|Инверсия|Чужой голод|Эхо сигнала|Сдвиг фокуса|Холодная вспышка|Ложный рассвет|Перегрузка|Разряд|Бестелесность|Искривление".split("\\|");

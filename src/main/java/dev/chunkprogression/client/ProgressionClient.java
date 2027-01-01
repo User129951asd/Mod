@@ -79,8 +79,8 @@ public final class ProgressionClient implements ClientModInitializer {
                 Map<String,LongSet> immutable=Map.copyOf(copy);boolean changed=!opened.equals(immutable);
                 if(view!=null){
                     int old=view.level;
-                    for(int threshold:new int[]{3,5,10,15})if(old<threshold&&v.level>=threshold){
-                        String unlocked=threshold==3?"Магазин":threshold==5?"Крутки":threshold==10?"Территория и архив":"Сюжет и навыки";
+                    for(int threshold:new int[]{3,5,9,10,15})if(old<threshold&&v.level>=threshold){
+                        String unlocked=threshold==3?"Магазин":threshold==5?"Крутки":threshold==9?"Сюжет и архив":threshold==10?"Территория":"Навыки";
                         queue.addLast(new Net.Message("unlock","Открыто: "+unlocked,"",0));
                     }
                 }
@@ -215,7 +215,7 @@ public final class ProgressionClient implements ClientModInitializer {
         return switch(task.kind()){
             case "site"->"Исследуйте: "+dev.chunkprogression.Campaign.SITE[Integer.parseInt(task.target())];
             case "mine"->"Добудьте "+task.count()+" блоков камня, земли или сланца";
-            case "vote"->"Примите совместное решение";
+            case "vote"->"Выберите ответ внизу вкладки «Сюжет»";
             default->"Внесите: "+itemName("minecraft:"+task.target())+" ×"+task.count();
         };
     }
@@ -281,7 +281,7 @@ public final class ProgressionClient implements ClientModInitializer {
         if(c.currentScreen==null&&v!=null){
             int pw=Math.max(100,Math.min(205,width/2-10)),px=width-pw-8;
             List<Data.Quest> daily=new ArrayList<>();
-            for(int i=0;i<v.daily.size()&&i<3;i++)if((v.pinnedDailies&(1<<i))!=0&&!v.daily.get(i).complete)daily.add(v.daily.get(i));
+            for(int i=0;i<v.daily.size();i++)if((v.pinnedDailies&(1<<i))!=0&&!v.daily.get(i).complete)daily.add(v.daily.get(i));
             pinnedBottom=pinnedGroup(ctx,c,"Ежедневное",daily,px,pinnedBottom,pw,ClientStyle.menu().accent());
             if(v.pinnedDailies!=0&&v.challenge!=null&&!v.challenge.complete)pinnedBottom=pinnedGroup(ctx,c,"Задание дня",List.of(v.challenge),px,pinnedBottom,pw,0xffe6c384);
             if(v.pinMain&&v.active!=null&&!v.active.complete)pinnedBottom=pinnedGroup(ctx,c,"Главное",List.of(v.active),px,pinnedBottom,pw,0xfff0bb6d);

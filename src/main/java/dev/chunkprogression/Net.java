@@ -32,6 +32,7 @@ public final class Net {
         public Request(String type){this.type=type;}
     }
     public static final class View {
+        public Map<String,String> traits=new HashMap<>();
         public String dimension="";
         public int level,xp,xpRequired,rolls,main,playerX,playerZ;
         public long coins,nextCost,day,ticksUntilDawn,totalRolls;

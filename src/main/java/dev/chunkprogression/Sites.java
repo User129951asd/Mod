@@ -128,7 +128,7 @@ public final class Sites {
                 if(id==null||id.getPath().contains("mineshaft"))continue;
                 String path=id.getPath();
                 int tier=path.matches(".*(ancient_city|stronghold|mansion|end_city).*")?3:path.matches(".*(monument|trial_chambers|fortress|bastion).*")?2:path.matches(".*(village|temple|outpost).*")?1:0;
-                q.r.markers.merge(k,tier+10,Math::max);q.r.vanillaSites.put(k,id.toString());
+                q.r.markers.merge(k,path.contains("stronghold")?21:path.contains("village")?20:tier+10,Math::max);q.r.vanillaSites.put(k,id.toString());
             }
         }
     }

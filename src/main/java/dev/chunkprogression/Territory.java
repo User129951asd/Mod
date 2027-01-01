@@ -2,7 +2,28 @@ package dev.chunkprogression;
 import java.util.*;
 import static dev.chunkprogression.Data.*;
 public final class Territory {
-    public static int discount(int n){return n>=50?40:n>=20?30:n>=10?20:n>=5?10:n>=2?5:0;}
+    public static final String[] TRAITS={"","Низкая гравитация","Быстрая добыча","Ускорение","Подводное дыхание"};
+    public static int trait(long seed,int x,int z){int n=new Random(seed^((long)x*341873128712L+(long)z*132897987541L)).nextInt(100);return n<8?1+n/2:0;}
+    public static int discount(int n){return n>=50?40:n>=20?30:n>=10?25:n>=5?10:n>=2?5:0;}
+    public static List<String> around(Set<String> open,Map<String,List<String>> groups,Set<String> funded,int x,int z,int count){
+        Set<String> land=new HashSet<>(open);List<String> result=new ArrayList<>();
+        Set<String> edge=new HashSet<>();
+        for(String k:open)edges(edge,k);
+        while(result.size()<count){
+            String best=null;long distance=Long.MAX_VALUE;
+            for(String k:edge){
+                if(land.contains(k))continue;
+                var group=groups.getOrDefault(k,List.of(k));
+                if(group.size()+result.size()>count||!Collections.disjoint(group,funded)||!Collections.disjoint(group,land))continue;
+                int[] a=coords(k);long dx=a[0]-x,dz=a[1]-z,d=dx*dx+dz*dz;
+                if(d<distance||d==distance&&k.compareTo(best)<0){distance=d;best=k;}
+            }
+            if(best==null)return List.of();
+            for(String k:groups.getOrDefault(best,List.of(best))){land.add(k);result.add(k);edges(edge,k);}
+        }
+        return result;
+    }
+    private static void edges(Set<String> edge,String k){int[] a=coords(k);int x=a[0],z=a[1];edge.add(key(x+1,z));edge.add(key(x-1,z));edge.add(key(x,z+1));edge.add(key(x,z-1));}
     public static boolean touches(Set<String> cells,int x,int z){
         return cells.contains(key(x+1,z))||cells.contains(key(x-1,z))||cells.contains(key(x,z+1))||cells.contains(key(x,z-1));
     }
@@ -26,6 +47,6 @@ public final class Territory {
     public static long quote(long first,int increment,int cap,int n,int tokens,int bonus){
         long sum=0;
         for(int i=0;i<n-tokens;i++)sum+=Math.min(cap,first+(long)i*increment);
-        return (sum*(100-discount(n-tokens))*(100-bonus)+9999)/10000;
+        return (sum*(100-discount(n==10?10:n-tokens))*(100-bonus)+9999)/10000;
     }
 }

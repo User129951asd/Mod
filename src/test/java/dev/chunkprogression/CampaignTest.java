@@ -3,6 +3,7 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class CampaignTest {
+    @Test void nearby(){var open=java.util.Set.of("0,0");var cells=Territory.around(open,java.util.Map.of(),java.util.Set.of(),0,0,10);assertEquals(10,Territory.order(open,cells).size());assertEquals(750,Territory.quote(100,0,100,10,0,0));}
     @Test void linkedBatch(){
         Set<String> open=Set.of("0,0");
         assertEquals(List.of("1,0","2,0","2,-1"),Territory.order(open,List.of("2,-1","2,0","1,0")));

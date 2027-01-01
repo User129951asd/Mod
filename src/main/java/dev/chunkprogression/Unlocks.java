@@ -3,7 +3,7 @@ package dev.chunkprogression;
 /** Shared client and server progression gates. */
 public final class Unlocks {
     private Unlocks(){}
-    public static final int SHOP=3,ROLL=5,TERRITORY=10,STORY=15,SKILLS=15;
+    public static final int SHOP=3,ROLL=5,TERRITORY=10,STORY=9,SKILLS=15;
     public static int required(String action){
         return switch(action){
             case "roll_block","roll_item","roll_mod","buy_roll" -> ROLL;

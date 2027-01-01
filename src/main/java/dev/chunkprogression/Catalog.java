@@ -3,7 +3,7 @@ package dev.chunkprogression;
 import java.util.*;
 import static dev.chunkprogression.Data.*;
 
-/** Main progression and shop. Only the first three primary quests use movement. */
+/** Main progression and shop. Survival milestones. */
 public final class Catalog {
     public static final int SHOP_LEVEL=3;
     public record Spec(String kind,String target,int amount){}
@@ -19,9 +19,9 @@ public final class Catalog {
     private static Spec d(String id){return s("dimension","minecraft:"+id,1);}
     public static final List<Spec> MAIN=List.of(
         // 1-10: starting survival, no rare biome or purchased items required.
-        s("sprint","",50),j(20),s("sneak","",20),c("crafting_table",1),c("wooden_pickaxe",1),b("stone",8),c("furnace",1),c("stone_pickaxe",1),a("charcoal",2),c("torch",8),
+        a("stick",2),c("crafting_table",1),c("wooden_pickaxe",1),c("stone_pickaxe",1),c("stone_axe",1),c("stone_shovel",1),c("furnace",1),a("charcoal",1),c("torch",8),c("chest",1),
         // 11-20: basic construction and stockpiles.
-        c("stone_axe",1),c("chest",1),p("cobblestone",12),c("ladder",9),s("below","40",1),a("apple",1),c("campfire",1),a("iron_ingot",2),c("stone_bricks",12),c("shield",1),
+        c("stone_hoe",1),a("wheat_seeds",1),c("barrel",1),c("stone_sword",1),s("below","40",1),a("apple",1),c("campfire",1),a("iron_ingot",2),c("iron_sword",1),c("shield",1),
         // 21-30: tools, farming and the first serious expeditions.
         a("iron_ingot",6),c("shears",1),c("bucket",1),c("iron_pickaxe",1),c("compass",1),a("copper_ingot",16),s("biomes","",2),c("bread",8),s("fish","",3),c("iron_chestplate",1),
         // 31-40: agriculture, combat and mining.

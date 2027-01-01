@@ -4,6 +4,7 @@ import java.util.*;
 
 /** Persistent server state; serialized without Minecraft runtime objects. */
 public final class Data {
+    public int dailyCount=3;
     public int version = 9;
     public boolean legacy;
     public Campaign story=new Campaign();
